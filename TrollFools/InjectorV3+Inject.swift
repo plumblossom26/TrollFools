@@ -57,15 +57,32 @@ extension InjectorV3 {
         }
 
         var localizedDescription: String {
+            displayName(in: nil)
+        }
+
+        /// Lite 家族按这个 App 里实际存在的框架来写。没有包信息时用 ProtobufLite，不把 3 写死。
+        func displayName(in bundleURL: URL?) -> String {
             switch self {
             case .standard:
                 return NSLocalizedString("Default Strategy", comment: "")
             case .liteFamily:
-                return NSLocalizedString("ProtobufLite3", comment: "")
+                guard let bundleURL else {
+                    return "ProtobufLite"
+                }
+                return InjectorV3.liteFamilyDisplayName(in: bundleURL)
             case .named(let name):
                 return name
             }
         }
+    }
+
+    /// 和 `locateLiteFamilyHost` 同一顺序：有 ProtobufLite3 才叫这个名字，否则是 ProtobufLite。
+    static func liteFamilyDisplayName(in bundleURL: URL) -> String {
+        let names = Set(availableDependencyHostNames(in: bundleURL))
+        if names.contains("ProtobufLite3.framework") {
+            return "ProtobufLite3"
+        }
+        return "ProtobufLite"
     }
 
     // MARK: - Instance Methods

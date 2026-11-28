@@ -39,8 +39,7 @@ struct PlugInDependencyView: View {
                 infoRow(NSLocalizedString("Injection Method", comment: ""), methodTitle(report.method))
                 infoRow(
                     NSLocalizedString("Recorded Target", comment: ""),
-                    report.recordedPreference?.localizedDescription
-                        ?? NSLocalizedString("Not Recorded", comment: "")
+                    recordedTargetTitle(report.recordedPreference)
                 )
                 if report.binaries.count == 1, let installName = report.binaries.first?.installName {
                     infoRow(NSLocalizedString("Install Name", comment: ""), installName)
@@ -120,6 +119,13 @@ struct PlugInDependencyView: View {
                 paddedFooter(String(format: NSLocalizedString("Install Name: %@", comment: ""), installName))
             }
         }
+    }
+
+    private func recordedTargetTitle(_ preference: InjectorV3.HostPreference?) -> String {
+        guard let preference else {
+            return NSLocalizedString("Not Recorded", comment: "")
+        }
+        return preference.displayName(in: app.url)
     }
 
     private func infoRow(_ title: String, _ value: String) -> some View {

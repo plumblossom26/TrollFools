@@ -59,5 +59,13 @@ jobs:
       - name: Build Packages
         run: |
           make package
-          cp packages/*.tipa .
+          cp packages/*.tipa packages/*.deb .
           find .theos/obj -name "*.dSYM" -exec cp -r {} . \;
+
+      - name: Upload Packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ env.VERSION }}
+          path: |
+            *.tipa
+            *.deb

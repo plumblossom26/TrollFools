@@ -568,6 +568,135 @@ struct URLIdentifiable: Identifiable {
     var id: String { url.absoluteString }
 }
 
+/// Horizontal scope swipe. Stays in `.possible` until the drag is far enough to
+/// change scopes, then cancels that touch so the full-width row does not also open.
+private final class ScopeSwipeGestureRecognizer: UIGestureRecognizer {
+    private(set) var translation: CGPoint = .zero
+    private(set) var velocity: CGPoint = .zero
+
+    private var trackedTouch: UITouch?
+    private var startPoint: CGPoint = .zero
+    private var previousPoint: CGPoint = .zero
+    private var previousTimestamp: TimeInterval = 0
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        let touchCount = event.allTouches?.count ?? touches.count
+        guard state == .possible, trackedTouch == nil, touches.count == 1, touchCount == 1,
+              let touch = touches.first, let view else {
+            failOrCancel()
+            return
+        }
+        let point = touch.location(in: view)
+        if Self.leadingDistance(of: point, in: view) < 28 {
+            state = .failed
+            return
+        }
+        trackedTouch = touch
+        startPoint = point
+        previousPoint = point
+        previousTimestamp = touch.timestamp
+        translation = .zero
+        velocity = .zero
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let touch = trackedTouch, touches.contains(touch), let view else { return }
+        if (event.allTouches?.count ?? 0) > 1 {
+            failOrCancel()
+            return
+        }
+        let point = touch.location(in: view)
+        let dt = max(touch.timestamp - previousTimestamp, 1.0 / 120)
+        velocity = CGPoint(
+            x: (point.x - previousPoint.x) / CGFloat(dt),
+            y: (point.y - previousPoint.y) / CGFloat(dt)
+        )
+        previousPoint = point
+        previousTimestamp = touch.timestamp
+        translation = CGPoint(x: point.x - startPoint.x, y: point.y - startPoint.y)
+
+        switch state {
+        case .possible:
+            // A vertical drag belongs to the list. Give up before claiming the touch.
+            if abs(translation.y) > 12, abs(translation.y) >= abs(translation.x) {
+                state = .failed
+                return
+            }
+            guard Self.qualifies(translation: translation, velocity: velocity) else { return }
+            state = .began
+        case .began, .changed:
+            state = .changed
+        default:
+            break
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let touch = trackedTouch, touches.contains(touch) else { return }
+        if let view {
+            let point = touch.location(in: view)
+            translation = CGPoint(x: point.x - startPoint.x, y: point.y - startPoint.y)
+        }
+        if state == .began || state == .changed {
+            state = .ended
+        } else {
+            state = .failed
+        }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        failOrCancel()
+    }
+
+    override func reset() {
+        super.reset()
+        trackedTouch = nil
+        translation = .zero
+        velocity = .zero
+        startPoint = .zero
+        previousPoint = .zero
+        previousTimestamp = 0
+    }
+
+    /// The list pan must not block a scope swipe, and a scope swipe must not block scrolling.
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool {
+        false
+    }
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool {
+        Self.shouldCancelRowTap(preventedGestureRecognizer)
+    }
+
+    /// Same threshold the scope change uses. Recognition cancels the row touch,
+    /// so this must not succeed for a drag that is still only a tap.
+    fileprivate static func qualifies(translation: CGPoint, velocity: CGPoint) -> Bool {
+        let horizontal = abs(translation.x) > abs(translation.y) * 1.25
+        let distanceReached = abs(translation.x) > 48
+            || (abs(translation.x) > 20 && abs(velocity.x) > 650 && abs(velocity.x) > abs(velocity.y))
+        return horizontal && distanceReached
+    }
+
+    fileprivate static func shouldCancelRowTap(_ recognizer: UIGestureRecognizer) -> Bool {
+        if recognizer is UITapGestureRecognizer { return true }
+        let typeName = NSStringFromClass(type(of: recognizer))
+        return typeName.contains("Tap") || typeName.contains("Click")
+    }
+
+    private func failOrCancel() {
+        if state == .began || state == .changed {
+            state = .cancelled
+        } else if state == .possible {
+            state = .failed
+        }
+    }
+
+    private static func leadingDistance(of point: CGPoint, in view: UIView) -> CGFloat {
+        view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+            ? view.bounds.width - point.x
+            : point.x
+    }
+}
+
 /// Attaches a horizontal pan to the app list so a swipe anywhere on the list
 /// changes the scope bar. Vertical scrolling and row swipe actions stay intact.
 private struct ScopeSwipeAnchor: UIViewRepresentable {
@@ -628,13 +757,15 @@ private struct ScopeSwipeAnchor: UIViewRepresentable {
         var onShift: ((Int) -> Void)?
 
         private weak var scrollView: UIScrollView?
-        private var pan: UIPanGestureRecognizer?
+        private var pan: ScopeSwipeGestureRecognizer?
         private var lockedOffsetY: CGFloat?
         private var lockedHorizontal = false
         private var gaveUp = false
         private var locateAttempts = 0
+        private var savedAllowsSelection: Bool?
 
         deinit {
+            restoreRowActivation()
             if let pan {
                 pan.view?.removeGestureRecognizer(pan)
             }
@@ -665,31 +796,23 @@ private struct ScopeSwipeAnchor: UIViewRepresentable {
                 self.scrollView = scrollView
                 return
             }
-            let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+            restoreRowActivation()
+            let pan = ScopeSwipeGestureRecognizer(target: self, action: #selector(handlePan(_:)))
             pan.name = Self.gestureName
             pan.delegate = self
-            pan.maximumNumberOfTouches = 1
-            pan.cancelsTouchesInView = false
+            // Claim the touch only after the recognizer decides this is a scope swipe.
+            // Until then the row still receives the touch, so a tap can open the app.
+            pan.cancelsTouchesInView = true
             pan.delaysTouchesBegan = false
-            pan.delaysTouchesEnded = false
+            pan.delaysTouchesEnded = true
             scrollView.addGestureRecognizer(pan)
             self.pan = pan
             self.scrollView = scrollView
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
-            let velocity = pan.velocity(in: pan.view)
-            // A vertical drag belongs to the list. Only claim clearly horizontal movement.
-            guard abs(velocity.x) > abs(velocity.y), abs(velocity.x) > 20 else { return false }
-            if let view = pan.view {
-                let x = pan.location(in: view).x
-                let leadingDistance = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
-                    ? view.bounds.width - x
-                    : x
-                if leadingDistance < 28 { return false }
-            }
-            return true
+            guard let pan = gestureRecognizer as? ScopeSwipeGestureRecognizer else { return false }
+            return ScopeSwipeGestureRecognizer.qualifies(translation: pan.translation, velocity: pan.velocity)
         }
 
         func gestureRecognizer(
@@ -710,47 +833,161 @@ private struct ScopeSwipeAnchor: UIViewRepresentable {
             otherGestureRecognizer is UIScreenEdgePanGestureRecognizer
         }
 
-        @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            // A row tap waits until this swipe fails. Once the swipe wins, the tap cannot open the app.
+            ScopeSwipeGestureRecognizer.shouldCancelRowTap(otherGestureRecognizer)
+        }
+
+        @objc private func handlePan(_ pan: ScopeSwipeGestureRecognizer) {
             guard let scrollView = pan.view as? UIScrollView else { return }
             switch pan.state {
             case .began:
-                lockedOffsetY = nil
-                lockedHorizontal = false
+                lockedOffsetY = scrollView.contentOffset.y
+                lockedHorizontal = true
                 gaveUp = false
+                suppressRowActivation(on: scrollView)
             case .changed:
-                guard !gaveUp else { return }
-                let translation = pan.translation(in: scrollView)
-                if !lockedHorizontal {
-                    if abs(translation.y) > 12, abs(translation.y) >= abs(translation.x) {
-                        gaveUp = true
-                        return
-                    }
-                    if abs(translation.x) > 18, abs(translation.x) > abs(translation.y) * 1.25 {
-                        lockedHorizontal = true
-                        lockedOffsetY = scrollView.contentOffset.y
-                    }
+                guard lockedHorizontal, !gaveUp else { return }
+                let translation = pan.translation
+                if abs(translation.y) > 12, abs(translation.y) >= abs(translation.x) {
+                    gaveUp = true
+                    return
                 }
-                if lockedHorizontal, let lockedOffsetY,
+                if let lockedOffsetY,
                    abs(scrollView.contentOffset.y - lockedOffsetY) > 0.5 {
                     scrollView.contentOffset.y = lockedOffsetY
                 }
             case .ended:
-                let translation = pan.translation(in: scrollView)
-                let velocity = pan.velocity(in: scrollView)
+                let translation = pan.translation
+                let velocity = pan.velocity
                 let horizontal = lockedHorizontal && !gaveUp && abs(translation.x) > abs(translation.y)
                 let distanceReached = abs(translation.x) > 48
                     || (abs(translation.x) > 20 && abs(velocity.x) > 650)
+                let shift = horizontal && distanceReached && !Self.isShowingRowActions(scrollView)
                 lockedOffsetY = nil
                 lockedHorizontal = false
                 gaveUp = false
-                guard horizontal, distanceReached, !Self.isShowingRowActions(scrollView) else { return }
-                let isRTL = scrollView.effectiveUserInterfaceLayoutDirection == .rightToLeft
-                let forward = isRTL ? translation.x > 0 : translation.x < 0
-                onShift?(forward ? 1 : -1)
+                if shift {
+                    let isRTL = scrollView.effectiveUserInterfaceLayoutDirection == .rightToLeft
+                    let forward = isRTL ? translation.x > 0 : translation.x < 0
+                    onShift?(forward ? 1 : -1)
+                }
+                scheduleRestoreRowActivation()
             default:
                 lockedOffsetY = nil
                 lockedHorizontal = false
                 gaveUp = false
+                scheduleRestoreRowActivation()
+            }
+        }
+
+        /// The row is full width, so a horizontal swipe still ends inside it.
+        /// Drop highlight, selection, and any tap recognizer before the finger lifts.
+        private func suppressRowActivation(on scrollView: UIScrollView) {
+            if savedAllowsSelection == nil {
+                if let tableView = scrollView as? UITableView {
+                    savedAllowsSelection = tableView.allowsSelection
+                    tableView.allowsSelection = false
+                } else if let collectionView = scrollView as? UICollectionView {
+                    savedAllowsSelection = collectionView.allowsSelection
+                    collectionView.allowsSelection = false
+                }
+            }
+            silenceTaps(on: scrollView)
+            let cells: [UIView]
+            if let tableView = scrollView as? UITableView {
+                cells = tableView.visibleCells
+            } else if let collectionView = scrollView as? UICollectionView {
+                cells = collectionView.visibleCells
+            } else {
+                return
+            }
+            for cell in cells {
+                silenceView(cell, depth: 0)
+            }
+        }
+
+        private func silenceTaps(on view: UIView) {
+            guard let recognizers = view.gestureRecognizers else { return }
+            for recognizer in recognizers where recognizer !== pan
+                && ScopeSwipeGestureRecognizer.shouldCancelRowTap(recognizer) {
+                recognizer.isEnabled = false
+                recognizer.isEnabled = true
+            }
+        }
+
+        private func silenceView(_ view: UIView, depth: Int) {
+            if let tableCell = view as? UITableViewCell, tableCell.isHighlighted {
+                tableCell.setHighlighted(false, animated: false)
+            }
+            if let collectionCell = view as? UICollectionViewCell, collectionCell.isHighlighted {
+                collectionCell.isHighlighted = false
+            }
+            if let control = view as? UIControl {
+                control.isHighlighted = false
+                if control.isTracking {
+                    control.cancelTracking(with: nil)
+                }
+            }
+            silenceButtonGestures(on: view)
+            guard depth < 16 else { return }
+            for subview in view.subviews {
+                silenceView(subview, depth: depth + 1)
+            }
+        }
+
+        /// SwiftUI row actions are not always `UITapGestureRecognizer`. Fail whatever
+        /// is still tracking inside the cell, and leave scrolling and swipe actions alone.
+        private func silenceButtonGestures(on view: UIView) {
+            guard let recognizers = view.gestureRecognizers else { return }
+            for recognizer in recognizers where shouldSilenceDuringSwipe(recognizer) {
+                recognizer.isEnabled = false
+                recognizer.isEnabled = true
+            }
+        }
+
+        private func shouldSilenceDuringSwipe(_ recognizer: UIGestureRecognizer) -> Bool {
+            if recognizer === pan { return false }
+            if recognizer is UIPanGestureRecognizer
+                || recognizer is UILongPressGestureRecognizer
+                || recognizer is UIScreenEdgePanGestureRecognizer
+                || recognizer is UIPinchGestureRecognizer
+                || recognizer is UIRotationGestureRecognizer {
+                return false
+            }
+            let typeName = NSStringFromClass(type(of: recognizer))
+            if typeName.contains("SwipeAction") || typeName.contains("LongPress")
+                || typeName.contains("Hover") || typeName.contains("Scroll")
+                || typeName.contains("Pan") || typeName.contains("Drag") {
+                return false
+            }
+            switch recognizer.state {
+            case .possible, .began, .changed:
+                return true
+            default:
+                return false
+            }
+        }
+
+        private func scheduleRestoreRowActivation() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                let state = self.pan?.state
+                guard state != .began, state != .changed else { return }
+                self.restoreRowActivation()
+            }
+        }
+
+        private func restoreRowActivation() {
+            guard let allows = savedAllowsSelection else { return }
+            savedAllowsSelection = nil
+            if let tableView = scrollView as? UITableView {
+                tableView.allowsSelection = allows
+            } else if let collectionView = scrollView as? UICollectionView {
+                collectionView.allowsSelection = allows
             }
         }
 
