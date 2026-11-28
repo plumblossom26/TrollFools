@@ -243,6 +243,7 @@ struct EjectListView: View {
                         shareEnabledControl
                             .foregroundColor((enabledPlugIns.isEmpty || shouldDisableActions) ? .secondary : .accentColor)
                     }
+                    .plainListRow()
 
                     actionPair {
                         enableAllButton
@@ -253,10 +254,12 @@ struct EjectListView: View {
                             .disabled(shouldDisableActions || !ejectList.isOkToDisableAll)
                             .foregroundColor(shouldDisableActions ? .secondary : .accentColor)
                     }
+                    .plainListRow()
 
                     deleteAllButton
                         .disabled(shouldDisableActions)
                         .foregroundColor(shouldDisableActions ? .secondary : Color(.systemRed))
+                        .plainListRow()
                 } footer: {
                     if ejectList.app.isFromTroll {
                         paddedHeaderFooterText(NSLocalizedString("Some plug-ins were not injected by TrollFools, please eject them with caution.", comment: ""))
@@ -307,20 +310,15 @@ struct EjectListView: View {
         @ViewBuilder leading: () -> Leading,
         @ViewBuilder trailing: () -> Trailing
     ) -> some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 12) {
             leading()
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, 8)
                 .contentShape(Rectangle())
-
-            Divider()
-                .padding(.vertical, 8)
 
             trailing()
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 12)
                 .contentShape(Rectangle())
         }
         .buttonStyle(BorderlessButtonStyle())
@@ -404,17 +402,20 @@ struct EjectListView: View {
     }
 
     var deleteAllButtonLabel: some View {
-        HStack {
+        ZStack {
             Label(NSLocalizedString("Eject All", comment: ""), systemImage: "eject")
 
-            Spacer()
-
             if isDeletingAll {
-                ProgressView()
-                    .progressViewStyle(CircularProgressViewStyle())
-                    .transition(.opacity)
+                HStack {
+                    Spacer()
+
+                    ProgressView()
+                        .progressViewStyle(CircularProgressViewStyle())
+                        .transition(.opacity)
+                }
             }
         }
+        .frame(maxWidth: .infinity)
     }
 
     private var enabledPlugIns: [InjectedPlugIn] {
@@ -647,7 +648,6 @@ struct EjectListView: View {
                 Spacer()
                 Text("\(disabledFilteredPlugIns.count)")
                     .font(.subheadline)
-                    .monospacedDigit()
                 Image(systemName: showsDisabledPlugIns ? "chevron.up" : "chevron.down")
                     .font(.caption.weight(.semibold))
             }
@@ -1011,6 +1011,17 @@ struct EjectListView: View {
             Text(content)
                 .font(.footnote)
                 .padding(.horizontal, 16)
+        }
+    }
+}
+
+extension View {
+    @ViewBuilder
+    fileprivate func plainListRow() -> some View {
+        if #available(iOS 15, *) {
+            self.listRowSeparator(.hidden)
+        } else {
+            self
         }
     }
 }

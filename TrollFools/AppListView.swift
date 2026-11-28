@@ -162,13 +162,13 @@ struct AppListView: View {
                         .accessibilityHidden(true)
                     }
                 }
-                .overlay {
+                .overlay(
                     ScopeSwipeAnchor { delta in
                         shiftScope(by: delta)
                     }
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-                }
+                )
                 .onChange(of: selectedIndex) { index in
                     if let index {
                         reader.scrollTo("AppSection-\(index)", anchor: .center)
