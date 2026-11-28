@@ -11,13 +11,22 @@
 "%ld Plug-Ins of “%@”" = "%1$ld Plug-Ins of “%2$@”";
 
 /* No comment provided by engineer. */
+"Advanced Injection" = "Advanced Injection";
+
+/* No comment provided by engineer. */
+"Smart Mode" = "Smart Mode";
+
+/* No comment provided by engineer. */
 "Advanced Settings" = "Advanced Settings";
+
+/* No comment provided by engineer. */
+"When enabled, plug-ins default to ProtobufLite. If ProtobufLite3 is present, they default to that instead. Plug-ins that do not need it stay on the main executable. Smart Mode reuses each plug-in’s first choice next time without asking." = "When enabled, plug-ins default to ProtobufLite. If ProtobufLite3 is present, they default to that instead. Plug-ins that do not need it stay on the main executable. Smart Mode reuses each plug-in’s first choice next time without asking.";
 
 /* No comment provided by engineer. */
 "Advertisement" = "Advertisement";
 
 /* No comment provided by engineer. */
-"After the app upgrade, any injected plugins will be disabled. You will need to manually re-enable them." = "After the app upgrade, any injected plugins will be disabled. You will need to manually re-enable them.";
+"After an app upgrade, injected plug-ins turn off. Use Quick Actions, then Restore Last Enabled, to turn the ones that were on back on in the same place." = "After an app upgrade, injected plug-ins turn off. Use Quick Actions, then Restore Last Enabled, to turn the ones that were on back on in the same place.";
 
 /* No comment provided by engineer. */
 "All" = "All";
@@ -140,7 +149,19 @@
 "Includes Disabled PlugIns" = "Includes Disabled PlugIns";
 
 /* No comment provided by engineer. */
+"App Bundle" = "App Bundle";
+
+/* No comment provided by engineer. */
+"Defaults to ProtobufLite. If ProtobufLite3 is present, that is selected instead. Plug-ins that do not need it stay on the main executable." = "Defaults to ProtobufLite. If ProtobufLite3 is present, that is selected instead. Plug-ins that do not need it stay on the main executable.";
+
+/* No comment provided by engineer. */
+"Default Strategy" = "Default Strategy";
+
+/* No comment provided by engineer. */
 "Inject" = "Inject";
+
+/* No comment provided by engineer. */
+"Inject Into" = "Inject Into";
 
 /* No comment provided by engineer. */
 "Injectable System Applications" = "Injectable System Applications";
@@ -216,6 +237,27 @@
 
 /* No comment provided by engineer. */
 "Plug-Ins" = "Plug-Ins";
+
+/* No comment provided by engineer. */
+"Preparing plug-ins…" = "Preparing plug-ins…";
+
+/* No comment provided by engineer. */
+"ProtobufLite (Auto)" = "ProtobufLite (Auto)";
+
+/* No comment provided by engineer. */
+"Start Injection" = "Start Injection";
+
+/* No comment provided by engineer. */
+"The selected host “%@” is encrypted and cannot be used." = "The selected host “%@” is encrypted and cannot be used.";
+
+/* No comment provided by engineer. */
+"Unable to locate injection host: %@" = "Unable to locate injection host: %@";
+
+/* No comment provided by engineer. */
+"Unable to locate ProtobufLite3." = "Unable to locate ProtobufLite3.";
+
+/* No comment provided by engineer. */
+"Unable to locate ProtobufLite." = "Unable to locate ProtobufLite.";
 
 /* No comment provided by engineer. */
 "Post-order" = "Post-order";
@@ -315,3 +357,144 @@
 
 /* No comment provided by engineer. */
 "You’ve selected at least one Debian Package “%@”. We’re here to remind you that it will not work as it was in a jailbroken environment. Please make sure you know what you’re doing." = "You’ve selected at least one Debian Package “%@”. We’re here to remind you that it will not work as it was in a jailbroken environment. Please make sure you know what you’re doing.";
+
+/* No comment provided by engineer. */
+"Add to Favorites" = "Add to Favorites";
+
+/* No comment provided by engineer. */
+"Favorites" = "Favorites";
+
+/* No comment provided by engineer. */
+"Remove from Favorites" = "Remove from Favorites";
+
+/* No comment provided by engineer. */
+"Quick Actions" = "Quick Actions";
+
+/* No comment provided by engineer. */
+"Quick Disable" = "Quick Disable";
+
+/* No comment provided by engineer. */
+"Quick Enable" = "Quick Enable";
+
+/* No comment provided by engineer. */
+"Restore Last Enabled" = "Restore Last Enabled";
+
+/* No comment provided by engineer. */
+"Share Enabled" = "Share Enabled";
+
+/* No comment provided by engineer. */
+"%ld Turned Off" = "%ld Turned Off";
+
+/* No comment provided by engineer. */
+"Turned Off" = "Turned Off";
+
+/* No comment provided by engineer. */
+"Share Enabled packs only plug-ins that are on. The share button above packs every plug-in." = "Share Enabled packs only plug-ins that are on. The share button above packs every plug-in.";
+
+/* No comment provided by engineer. */
+"Turn On All" = "Turn On All";
+
+/* No comment provided by engineer. */
+"Turn on every plug-in, or restore the ones that were on last time." = "Turn on every plug-in, or restore the ones that were on last time.";
+
+/* No comment provided by engineer. */
+"Replace Plug-In" = "Replace Plug-In";
+
+/* No comment provided by engineer. */
+"View Dependencies" = "View Dependencies";
+
+/* No comment provided by engineer. */
+"Replacing" = "Replacing";
+
+/* No comment provided by engineer. */
+"Replace “%@” with “%@”?" = "Replace “%@” with “%@”?";
+
+/* No comment provided by engineer. */
+"Injection Method" = "Injection Method";
+
+/* No comment provided by engineer. */
+"Plug-In Type" = "Type";
+
+/* No comment provided by engineer. */
+"Plug-In Status" = "Status";
+
+/* No comment provided by engineer. */
+"Enabled" = "Enabled";
+
+/* No comment provided by engineer. */
+"Disabled" = "Disabled";
+
+/* No comment provided by engineer. */
+"Dynamic Library" = "Dynamic Library";
+
+/* No comment provided by engineer. */
+"Framework" = "Framework";
+
+/* No comment provided by engineer. */
+"Plug-In Bundle" = "Bundle";
+
+/* No comment provided by engineer. */
+"Load Command" = "Load Command";
+
+/* No comment provided by engineer. */
+"Copied Into App" = "Copied Into App";
+
+/* No comment provided by engineer. */
+"Recorded Target" = "Recorded Target";
+
+/* No comment provided by engineer. */
+"Not Recorded" = "Not Recorded";
+
+/* No comment provided by engineer. */
+"Main Executable" = "Main Executable";
+
+/* No comment provided by engineer. */
+"Loaded By" = "Loaded By";
+
+/* No comment provided by engineer. */
+"Linked Libraries" = "Linked Libraries";
+
+/* No comment provided by engineer. */
+"Install Name" = "Install Name";
+
+/* No comment provided by engineer. */
+"Install Name: %@" = "Install Name: %@";
+
+/* No comment provided by engineer. */
+"Weak Reference" = "Weak Reference";
+
+/* No comment provided by engineer. */
+"Required" = "Required";
+
+/* No comment provided by engineer. */
+"Reexport" = "Reexport";
+
+/* No comment provided by engineer. */
+"Lazy Load" = "Lazy Load";
+
+/* No comment provided by engineer. */
+"Upward Load" = "Upward Load";
+
+/* No comment provided by engineer. */
+"Inserted by TrollFools" = "Inserted by TrollFools";
+
+/* No comment provided by engineer. */
+"Already Linked" = "Already Linked";
+
+/* No comment provided by engineer. */
+"Path" = "Path";
+
+/* No comment provided by engineer. */
+"No executable in this app references this plug-in." = "No executable in this app references this plug-in.";
+
+/* No comment provided by engineer. */
+"This plug-in is disabled, so the app is not loading it." = "This plug-in is disabled, so the app is not loading it.";
+
+/* No comment provided by engineer. */
+"Bundles are copied into the app and are not inserted with a load command." = "Bundles are copied into the app and are not inserted with a load command.";
+
+/* No comment provided by engineer. */
+"No linked libraries." = "No linked libraries.";
+
+/* No comment provided by engineer. */
+"The recorded target is where TrollFools inserts this plug-in the next time it is enabled." = "The recorded target is where TrollFools inserts this plug-in the next time it is enabled.";

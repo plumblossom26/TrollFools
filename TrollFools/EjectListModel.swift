@@ -35,17 +35,36 @@ final class EjectListModel: ObservableObject {
     }
 
     func reload() {
+        let lastUsedDates = InjectorV3.lastUsedDates(bid: app.bid)
+
         var plugIns = [InjectedPlugIn]()
         plugIns += InjectorV3.main.injectedAssetURLsInBundle(app.url)
-            .map { InjectedPlugIn(url: $0, isEnabled: true) }
+            .map { InjectedPlugIn(url: $0, isEnabled: true, lastUsedAt: lastUsedDates[$0.lastPathComponent]) }
 
         let enabledNames = plugIns.map { $0.url.lastPathComponent }
         plugIns += InjectorV3.main.persistedAssetURLs(bid: app.bid)
             .filter { !enabledNames.contains($0.lastPathComponent) }
-            .map { InjectedPlugIn(url: $0, isEnabled: false) }
+            .map { InjectedPlugIn(url: $0, isEnabled: false, lastUsedAt: lastUsedDates[$0.lastPathComponent]) }
 
         injectedPlugIns = plugIns
-            .sorted { $0.url.lastPathComponent.localizedStandardCompare($1.url.lastPathComponent) == .orderedAscending }
+            .sorted { lhs, rhs in
+                if lhs.isEnabled != rhs.isEnabled {
+                    return lhs.isEnabled && !rhs.isEnabled
+                }
+                if lhs.lastUsedAt != rhs.lastUsedAt {
+                    return lhs.lastUsedAt > rhs.lastUsedAt
+                }
+                return lhs.url.lastPathComponent.localizedStandardCompare(rhs.url.lastPathComponent) == .orderedAscending
+            }
+
+        let currentlyEnabledNames = injectedPlugIns
+            .filter(\.isEnabled)
+            .map { $0.url.lastPathComponent }
+        // An app update turns every plug-in off without a user action. Union keeps
+        // the previous enabled set so Quick Restore can put those back.
+        if !currentlyEnabledNames.isEmpty {
+            InjectorV3.unionLastEnabledPlugInNames(currentlyEnabledNames, bid: app.bid)
+        }
 
         performFilter()
     }

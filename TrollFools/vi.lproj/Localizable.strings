@@ -11,13 +11,22 @@
 "%ld Plug-Ins of “%@”" = "%1$ld Plug-Ins of “%2$@”";
 
 /* No comment provided by engineer. */
+"Advanced Injection" = "Tiêm nâng cao";
+
+/* No comment provided by engineer. */
+"Smart Mode" = "Chế độ thông minh";
+
+/* No comment provided by engineer. */
 "Advanced Settings" = "Cài đặt nâng cao";
+
+/* No comment provided by engineer. */
+"When enabled, plug-ins default to ProtobufLite. If ProtobufLite3 is present, they default to that instead. Plug-ins that do not need it stay on the main executable. Smart Mode reuses each plug-in’s first choice next time without asking." = "Bật thì plug-in mặc định tiêm vào ProtobufLite. Có ProtobufLite3 thì tiêm vào đó. Plug-in không cần nâng cao vẫn tiêm vào tệp chính. Chế độ thông minh nhớ lựa chọn lần đầu và lần sau không hỏi lại.";
 
 /* No comment provided by engineer. */
 "Advertisement" = "Quảng Cáo";
 
 /* No comment provided by engineer. */
-"After the app upgrade, any injected plugins will be disabled. You will need to manually re-enable them." = "Sau khi nâng cấp ứng dụng, bất kỳ plugin nào đã được tiêm sẽ bị vô hiệu hóa. Bạn sẽ cần phải kích hoạt lại chúng một cách thủ công.";
+"After an app upgrade, injected plug-ins turn off. Use Quick Actions, then Restore Last Enabled, to turn the ones that were on back on in the same place." = "Sau khi ứng dụng cập nhật, plug-in đã tiêm sẽ bị tắt. Dùng Thao tác nhanh, rồi Khôi phục lần trước, để bật lại những plug-in đang bật lần trước và tiêm vào đúng chỗ cũ.";
 
 /* No comment provided by engineer. */
 "All" = "Tất cả";
@@ -140,7 +149,19 @@
 "Includes Disabled PlugIns" = "Bao gồm PlugIns bị vô hiệu hóa";
 
 /* No comment provided by engineer. */
+"App Bundle" = "Gói ứng dụng";
+
+/* No comment provided by engineer. */
+"Defaults to ProtobufLite. If ProtobufLite3 is present, that is selected instead. Plug-ins that do not need it stay on the main executable." = "Mặc định là ProtobufLite. Có ProtobufLite3 thì chọn nó. Plug-in không cần nâng cao vẫn tiêm vào tệp chính.";
+
+/* No comment provided by engineer. */
+"Default Strategy" = "Chiến lược mặc định";
+
+/* No comment provided by engineer. */
 "Inject" = "Tiêm";
+
+/* No comment provided by engineer. */
+"Inject Into" = "Tiêm vào";
 
 /* No comment provided by engineer. */
 "Injectable System Applications" = "Ứng dụng hệ thống có thể tiêm";
@@ -216,6 +237,27 @@
 
 /* No comment provided by engineer. */
 "Plug-Ins" = "Plug-Ins";
+
+/* No comment provided by engineer. */
+"Preparing plug-ins…" = "Đang giải nén plug-in…";
+
+/* No comment provided by engineer. */
+"ProtobufLite (Auto)" = "ProtobufLite (Tự động)";
+
+/* No comment provided by engineer. */
+"Start Injection" = "Bắt đầu tiêm";
+
+/* No comment provided by engineer. */
+"The selected host “%@” is encrypted and cannot be used." = "Host đã chọn “%@” bị mã hóa và không thể dùng.";
+
+/* No comment provided by engineer. */
+"Unable to locate injection host: %@" = "Không tìm thấy host tiêm: %@";
+
+/* No comment provided by engineer. */
+"Unable to locate ProtobufLite3." = "Không tìm thấy ProtobufLite3.";
+
+/* No comment provided by engineer. */
+"Unable to locate ProtobufLite." = "Không tìm thấy ProtobufLite.";
 
 /* No comment provided by engineer. */
 "Post-order" = "Theo thứ tự hậu thứ";
@@ -315,3 +357,144 @@
 
 /* No comment provided by engineer. */
 "You’ve selected at least one Debian Package “%@”. We’re here to remind you that it will not work as it was in a jailbroken environment. Please make sure you know what you’re doing." = "Bạn đã chọn ít nhất một Gói Debian “%@”. Chúng tôi xin nhắc bạn rằng gói này sẽ không hoạt động như khi sử dụng trong môi trường đã bẻ khóa. Vui lòng đảm bảo bạn biết rõ mình đang làm gì.";
+
+/* No comment provided by engineer. */
+"Add to Favorites" = "Thêm vào mục yêu thích";
+
+/* No comment provided by engineer. */
+"Favorites" = "Yêu thích";
+
+/* No comment provided by engineer. */
+"Remove from Favorites" = "Xóa khỏi mục yêu thích";
+
+/* No comment provided by engineer. */
+"Quick Actions" = "Thao tác nhanh";
+
+/* No comment provided by engineer. */
+"Quick Disable" = "Tắt nhanh";
+
+/* No comment provided by engineer. */
+"Quick Enable" = "Bật nhanh";
+
+/* No comment provided by engineer. */
+"Restore Last Enabled" = "Khôi phục lần trước";
+
+/* No comment provided by engineer. */
+"Share Enabled" = "Chia sẻ đang dùng";
+
+/* No comment provided by engineer. */
+"%ld Turned Off" = "%ld đang tắt";
+
+/* No comment provided by engineer. */
+"Turned Off" = "Đang tắt";
+
+/* No comment provided by engineer. */
+"Share Enabled packs only plug-ins that are on. The share button above packs every plug-in." = "Chia sẻ đang dùng chỉ gói những plug-in đang bật. Nút chia sẻ phía trên gói tất cả.";
+
+/* No comment provided by engineer. */
+"Turn On All" = "Bật tất cả";
+
+/* No comment provided by engineer. */
+"Turn on every plug-in, or restore the ones that were on last time." = "Bật mọi plug-in, hoặc chỉ khôi phục những plug-in đang bật lần trước.";
+
+/* No comment provided by engineer. */
+"Replace Plug-In" = "Thay plugin";
+
+/* No comment provided by engineer. */
+"View Dependencies" = "Xem phụ thuộc";
+
+/* No comment provided by engineer. */
+"Replacing" = "Đang thay";
+
+/* No comment provided by engineer. */
+"Replace “%@” with “%@”?" = "Thay “%@” bằng “%@”?";
+
+/* No comment provided by engineer. */
+"Injection Method" = "Cách tiêm";
+
+/* No comment provided by engineer. */
+"Plug-In Type" = "Loại";
+
+/* No comment provided by engineer. */
+"Plug-In Status" = "Trạng thái";
+
+/* No comment provided by engineer. */
+"Enabled" = "Đang bật";
+
+/* No comment provided by engineer. */
+"Disabled" = "Đang tắt";
+
+/* No comment provided by engineer. */
+"Dynamic Library" = "Thư viện động";
+
+/* No comment provided by engineer. */
+"Framework" = "Framework";
+
+/* No comment provided by engineer. */
+"Plug-In Bundle" = "Gói plugin";
+
+/* No comment provided by engineer. */
+"Load Command" = "Lệnh tải";
+
+/* No comment provided by engineer. */
+"Copied Into App" = "Chép vào ứng dụng";
+
+/* No comment provided by engineer. */
+"Recorded Target" = "Đích đã ghi";
+
+/* No comment provided by engineer. */
+"Not Recorded" = "Chưa ghi";
+
+/* No comment provided by engineer. */
+"Main Executable" = "Tệp chính";
+
+/* No comment provided by engineer. */
+"Loaded By" = "Được tải bởi";
+
+/* No comment provided by engineer. */
+"Linked Libraries" = "Thư viện liên kết";
+
+/* No comment provided by engineer. */
+"Install Name" = "Tên cài đặt";
+
+/* No comment provided by engineer. */
+"Install Name: %@" = "Tên cài đặt: %@";
+
+/* No comment provided by engineer. */
+"Weak Reference" = "Tham chiếu yếu";
+
+/* No comment provided by engineer. */
+"Required" = "Bắt buộc";
+
+/* No comment provided by engineer. */
+"Reexport" = "Xuất lại";
+
+/* No comment provided by engineer. */
+"Lazy Load" = "Tải trễ";
+
+/* No comment provided by engineer. */
+"Upward Load" = "Tải lên";
+
+/* No comment provided by engineer. */
+"Inserted by TrollFools" = "Do TrollFools tiêm";
+
+/* No comment provided by engineer. */
+"Already Linked" = "Đã liên kết sẵn";
+
+/* No comment provided by engineer. */
+"Path" = "Đường dẫn";
+
+/* No comment provided by engineer. */
+"No executable in this app references this plug-in." = "Không có tệp thực thi nào trong ứng dụng này tham chiếu plugin này.";
+
+/* No comment provided by engineer. */
+"This plug-in is disabled, so the app is not loading it." = "Plugin này đang tắt, nên ứng dụng không tải nó.";
+
+/* No comment provided by engineer. */
+"Bundles are copied into the app and are not inserted with a load command." = "Gói plugin được chép vào ứng dụng và không được chèn bằng lệnh tải.";
+
+/* No comment provided by engineer. */
+"No linked libraries." = "Không có thư viện liên kết.";
+
+/* No comment provided by engineer. */
+"The recorded target is where TrollFools inserts this plug-in the next time it is enabled." = "Đích đã ghi là nơi TrollFools sẽ chèn plugin này vào lần bật tiếp theo.";

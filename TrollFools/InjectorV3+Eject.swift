@@ -42,6 +42,10 @@ extension InjectorV3 {
 
         try ejectDylibsAndFrameworks(assetURLs
             .filter { $0.pathExtension.lowercased() == "dylib" || $0.pathExtension.lowercased() == "framework" })
+
+        if !shouldDesist {
+            recordLastUsedDates(for: assetURLs)
+        }
     }
 
     // MARK: - Private Methods

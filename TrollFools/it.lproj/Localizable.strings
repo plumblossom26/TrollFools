@@ -11,13 +11,22 @@
 "%ld Plug-Ins of “%@”" = "%1$ld Plug-Ins of “%2$@”";
 
 /* No comment provided by engineer. */
+"Advanced Injection" = "Iniezione avanzata";
+
+/* No comment provided by engineer. */
+"Smart Mode" = "Modalità smart";
+
+/* No comment provided by engineer. */
 "Advanced Settings" = "Impostazioni Avanzate";
+
+/* No comment provided by engineer. */
+"When enabled, plug-ins default to ProtobufLite. If ProtobufLite3 is present, they default to that instead. Plug-ins that do not need it stay on the main executable. Smart Mode reuses each plug-in’s first choice next time without asking." = "Se attivo, i plug-in usano ProtobufLite per impostazione predefinita. Se c’è ProtobufLite3, usano quello. I plug-in che non ne hanno bisogno restano sull’eseguibile principale. La modalità smart riusa la prima scelta senza chiedere di nuovo.";
 
 /* No comment provided by engineer. */
 "Advertisement" = "Advertisement";
 
 /* TODO */
-"After the app upgrade, any injected plugins will be disabled. You will need to manually re-enable them." = "After the app upgrade, any injected plugins will be disabled. You will need to manually re-enable them.";
+"After an app upgrade, injected plug-ins turn off. Use Quick Actions, then Restore Last Enabled, to turn the ones that were on back on in the same place." = "Dopo un aggiornamento, i plug-in iniettati vengono disattivati. Usa Azioni rapide e poi Ripristina precedenti per riattivare quelli che erano accesi, nella stessa posizione.";
 
 /* TODO */
 "All" = "All";
@@ -140,7 +149,19 @@
 "Includes Disabled PlugIns" = "Includes Disabled PlugIns";
 
 /* No comment provided by engineer. */
+"App Bundle" = "Bundle dell’app";
+
+/* No comment provided by engineer. */
+"Defaults to ProtobufLite. If ProtobufLite3 is present, that is selected instead. Plug-ins that do not need it stay on the main executable." = "Predefinito: ProtobufLite. Se c’è ProtobufLite3, viene selezionato quello. I plug-in che non ne hanno bisogno restano sull’eseguibile principale.";
+
+/* No comment provided by engineer. */
+"Default Strategy" = "Strategia predefinita";
+
+/* No comment provided by engineer. */
 "Inject" = "Inietta";
+
+/* No comment provided by engineer. */
+"Inject Into" = "Inietta in";
 
 /* No comment provided by engineer. */
 "Injectable System Applications" = "Applicazioni di Sistema Iniettabili";
@@ -216,6 +237,27 @@
 
 /* No comment provided by engineer. */
 "Plug-Ins" = "Plug-In";
+
+/* No comment provided by engineer. */
+"Preparing plug-ins…" = "Preparazione dei plug-in…";
+
+/* No comment provided by engineer. */
+"ProtobufLite (Auto)" = "ProtobufLite (Auto)";
+
+/* No comment provided by engineer. */
+"Start Injection" = "Avvia iniezione";
+
+/* No comment provided by engineer. */
+"The selected host “%@” is encrypted and cannot be used." = "L’host selezionato “%@” è crittografato e non può essere usato.";
+
+/* No comment provided by engineer. */
+"Unable to locate injection host: %@" = "Impossibile trovare l’host di iniezione: %@";
+
+/* No comment provided by engineer. */
+"Unable to locate ProtobufLite3." = "Impossibile trovare ProtobufLite3.";
+
+/* No comment provided by engineer. */
+"Unable to locate ProtobufLite." = "Impossibile trovare ProtobufLite.";
 
 /* No comment provided by engineer. */
 "Post-order" = "Post-ordine";
@@ -315,3 +357,144 @@
 
 /* TODO */
 "You’ve selected at least one Debian Package “%@”. We’re here to remind you that it will not work as it was in a jailbroken environment. Please make sure you know what you’re doing." = "You’ve selected at least one Debian Package “%@”. We’re here to remind you that it will not work as it was in a jailbroken environment. Please make sure you know what you’re doing.";
+
+/* TODO */
+"Add to Favorites" = "Aggiungi ai preferiti";
+
+/* TODO */
+"Favorites" = "Preferiti";
+
+/* TODO */
+"Remove from Favorites" = "Rimuovi dai preferiti";
+
+/* TODO */
+"Quick Actions" = "Azioni rapide";
+
+/* TODO */
+"Quick Disable" = "Disattiva tutto";
+
+/* TODO */
+"Quick Enable" = "Attiva tutto";
+
+/* TODO */
+"Restore Last Enabled" = "Ripristina precedenti";
+
+/* TODO */
+"Share Enabled" = "Condividi in uso";
+
+/* TODO */
+"%ld Turned Off" = "%ld disattivati";
+
+/* TODO */
+"Turned Off" = "Disattivati";
+
+/* TODO */
+"Share Enabled packs only plug-ins that are on. The share button above packs every plug-in." = "Condividi in uso include solo i plug-in accesi. Il pulsante in alto include tutti.";
+
+/* TODO */
+"Turn On All" = "Attiva tutti";
+
+/* TODO */
+"Turn on every plug-in, or restore the ones that were on last time." = "Attiva tutti i plug-in, oppure ripristina quelli attivi l'ultima volta.";
+
+/* TODO */
+"Replace Plug-In" = "Sostituisci plugin";
+
+/* TODO */
+"View Dependencies" = "Vedi dipendenze";
+
+/* TODO */
+"Replacing" = "Sostituzione";
+
+/* TODO */
+"Replace “%@” with “%@”?" = "Sostituire “%@” con “%@”?";
+
+/* TODO */
+"Injection Method" = "Metodo di iniezione";
+
+/* TODO */
+"Plug-In Type" = "Tipo";
+
+/* TODO */
+"Plug-In Status" = "Stato";
+
+/* TODO */
+"Enabled" = "Attivo";
+
+/* TODO */
+"Disabled" = "Disattivo";
+
+/* TODO */
+"Dynamic Library" = "Libreria dinamica";
+
+/* TODO */
+"Framework" = "Framework";
+
+/* TODO */
+"Plug-In Bundle" = "Bundle";
+
+/* TODO */
+"Load Command" = "Comando di caricamento";
+
+/* TODO */
+"Copied Into App" = "Copiato nell’app";
+
+/* TODO */
+"Recorded Target" = "Destinazione registrata";
+
+/* TODO */
+"Not Recorded" = "Non registrata";
+
+/* TODO */
+"Main Executable" = "Eseguibile principale";
+
+/* TODO */
+"Loaded By" = "Caricato da";
+
+/* TODO */
+"Linked Libraries" = "Librerie collegate";
+
+/* TODO */
+"Install Name" = "Nome di installazione";
+
+/* TODO */
+"Install Name: %@" = "Nome di installazione: %@";
+
+/* TODO */
+"Weak Reference" = "Riferimento debole";
+
+/* TODO */
+"Required" = "Obbligatorio";
+
+/* TODO */
+"Reexport" = "Riesportazione";
+
+/* TODO */
+"Lazy Load" = "Caricamento lazy";
+
+/* TODO */
+"Upward Load" = "Caricamento upward";
+
+/* TODO */
+"Inserted by TrollFools" = "Inserito da TrollFools";
+
+/* TODO */
+"Already Linked" = "Già collegato";
+
+/* TODO */
+"Path" = "Percorso";
+
+/* TODO */
+"No executable in this app references this plug-in." = "Nessun eseguibile di questa app fa riferimento a questo plugin.";
+
+/* TODO */
+"This plug-in is disabled, so the app is not loading it." = "Questo plugin è disattivato, quindi l’app non lo sta caricando.";
+
+/* TODO */
+"Bundles are copied into the app and are not inserted with a load command." = "I bundle vengono copiati nell’app e non vengono inseriti con un comando di caricamento.";
+
+/* TODO */
+"No linked libraries." = "Nessuna libreria collegata.";
+
+/* TODO */
+"The recorded target is where TrollFools inserts this plug-in the next time it is enabled." = "La destinazione registrata è dove TrollFools inserisce questo plugin la prossima volta che viene attivato.";

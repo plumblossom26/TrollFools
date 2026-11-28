@@ -18,6 +18,8 @@ struct InjectView: View {
 
     let app: App
     let urlList: [URL]
+    let hostPreferences: [String: InjectorV3.HostPreference]
+    let replacing: InjectedPlugIn?
 
     @State var injectResult: Result<SuccessPayload, Error>?
     @StateObject fileprivate var viewControllerHost = ViewControllerHost()
@@ -27,9 +29,16 @@ struct InjectView: View {
     @AppStorage var useFrameworkEnumerationFallback: Bool
     @AppStorage var injectStrategy: InjectorV3.Strategy
 
-    init(_ app: App, urlList: [URL]) {
+    init(
+        _ app: App,
+        urlList: [URL],
+        hostPreferences: [String: InjectorV3.HostPreference] = [:],
+        replacing: InjectedPlugIn? = nil
+    ) {
         self.app = app
         self.urlList = urlList
+        self.hostPreferences = hostPreferences
+        self.replacing = replacing
         _useWeakReference = AppStorage(wrappedValue: true, "UseWeakReference-\(app.bid)")
         _preferMainExecutable = AppStorage(wrappedValue: false, "PreferMainExecutable-\(app.bid)")
         _useFrameworkEnumerationFallback = AppStorage(wrappedValue: true, "UseFrameworkEnumerationFallback-\(app.bid)")
@@ -90,7 +99,9 @@ struct InjectView: View {
                         .scaleEffect(2.0)
                 }
 
-                Text(NSLocalizedString("Injecting", comment: ""))
+                Text(replacing == nil
+                    ? NSLocalizedString("Injecting", comment: "")
+                    : NSLocalizedString("Replacing", comment: ""))
                     .font(.headline)
             }
         }
@@ -137,7 +148,33 @@ struct InjectView: View {
             injector.useFrameworkEnumerationFallback = useFrameworkEnumerationFallback
             injector.injectStrategy = injectStrategy
 
-            try injector.inject(urlList, shouldPersist: true)
+            var preferences = hostPreferences
+            if let replacing, replacing.isEnabled,
+               let plan = InjectorV3.replacementInjectionPlan(bundleURL: app.url, plugInURL: replacing.url)
+            {
+                if plan.forcesMainExecutable {
+                    injector.preferMainExecutable = true
+                }
+                if preferences.isEmpty {
+                    for url in urlList {
+                        preferences[url.lastPathComponent] = plan.preference
+                    }
+                } else {
+                    for key in Array(preferences.keys) {
+                        preferences[key] = plan.preference
+                    }
+                }
+            }
+
+            if let replacing {
+                if replacing.isEnabled {
+                    try injector.eject([replacing.url], shouldDesist: true)
+                } else {
+                    injector.desist([replacing.url])
+                }
+            }
+
+            try injector.inject(urlList, shouldPersist: true, hostPreferences: preferences)
             return .success(SuccessPayload(
                 logFileURL: injector.latestLogFileURL,
                 didUseFallback: injector.didUseMachOEnumerationFallback

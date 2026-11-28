@@ -162,6 +162,13 @@ struct AppListView: View {
                         .accessibilityHidden(true)
                     }
                 }
+                .overlay {
+                    ScopeSwipeAnchor { delta in
+                        shiftScope(by: delta)
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
                 .onChange(of: selectedIndex) { index in
                     if let index {
                         reader.scrollTo("AppSection-\(index)", anchor: .center)
@@ -239,6 +246,8 @@ struct AppListView: View {
         List {
             topSection
 
+            favoritesSection
+
             if #available(iOS 15, *) {
                 if appList.activeScope == .all && shouldShowAdvertisement {
                     advertisementSection
@@ -252,7 +261,8 @@ struct AppListView: View {
             appList.activeScope,
             appList.filter,
             appList.unsupportedCount,
-            shouldShowAdvertisement
+            shouldShowAdvertisement,
+            appList.favoriteBids
         ))
         .listStyle(.insetGrouped)
         .navigationTitle(appList.isSelectorMode ?
@@ -354,29 +364,50 @@ struct AppListView: View {
         }
     }
 
+    @ViewBuilder
+    var favoritesSection: some View {
+        if !appList.favoriteApps.isEmpty {
+            Section {
+                ForEach(appList.favoriteApps, id: \.bid) { app in
+                    appNavigationLink(app)
+                        .id("FavoriteApp-\(app.bid)")
+                }
+            } header: {
+                paddedHeaderFooterText(NSLocalizedString("Favorites", comment: ""))
+                    .textCase(.none)
+            }
+            .id("AppSection-Favorites")
+        }
+    }
+
     var appSections: some View {
         ForEach(appList.activeScopeApps.isEmpty ? ["_"] : Array(appList.activeScopeApps.keys), id: \.self) { sectionKey in
             appSection(forKey: sectionKey)
         }
     }
 
+    func appNavigationLink(_ app: App) -> some View {
+        NavigationLink {
+            if appList.isSelectorMode, let selectorURL = appList.selectorURL {
+                InjectEntryView(app, urlList: [selectorURL])
+            } else {
+                OptionView(app)
+            }
+        } label: {
+            if #available(iOS 16, *) {
+                AppListCell(app: app)
+            } else {
+                AppListCell(app: app)
+                    .padding(.vertical, 4)
+            }
+        }
+    }
+
     func appSection(forKey sectionKey: String) -> some View {
         Section {
             ForEach(appList.activeScopeApps[sectionKey] ?? [], id: \.bid) { app in
-                NavigationLink {
-                    if appList.isSelectorMode, let selectorURL = appList.selectorURL {
-                        InjectView(app, urlList: [selectorURL])
-                    } else {
-                        OptionView(app)
-                    }
-                } label: {
-                    if #available(iOS 16, *) {
-                        AppListCell(app: app)
-                    } else {
-                        AppListCell(app: app)
-                            .padding(.vertical, 4)
-                    }
-                }
+                appNavigationLink(app)
+                    .id("App-\(app.bid)")
             }
         } header: {
             if sectionKey == "_" {
@@ -483,10 +514,34 @@ struct AppListView: View {
         searchController.searchBar.delegate = searchViewModel
         searchController.searchBar.showsScopeBar = true
         searchController.searchBar.scopeButtonTitles = Scope.allCases.map { $0.localizedShortName }
+        let scopeIndex = appList.activeScope.rawValue
+        if searchController.searchBar.selectedScopeButtonIndex != scopeIndex {
+            searchController.searchBar.selectedScopeButtonIndex = scopeIndex
+        }
         searchController.searchBar.autocapitalizationType = .none
         searchController.searchBar.autocorrectionType = .no
 
         reloadSearchBarPlaceholder(searchController.searchBar, showPatchedOnly: appList.filter.showPatchedOnly)
+    }
+
+    private static let scopeChangeFeedback = UISelectionFeedbackGenerator()
+
+    /// Moves the scope bar by one segment, wrapping past either end.
+    /// A negative delta goes to the previous scope.
+    private func shiftScope(by delta: Int) {
+        let scopes = Scope.allCases
+        let count = scopes.count
+        guard count > 1, let current = scopes.firstIndex(of: appList.activeScope) else { return }
+        let next = (current + delta % count + count) % count
+
+        Self.scopeChangeFeedback.selectionChanged()
+        if let searchBar = searchViewModel.searchController?.searchBar,
+           searchBar.selectedScopeButtonIndex != next {
+            searchBar.selectedScopeButtonIndex = next
+        }
+        if searchViewModel.searchScopeIndex != next {
+            searchViewModel.searchScopeIndex = next
+        }
     }
 
     private func reloadSearchBarPlaceholder(_ searchBar: UISearchBar, showPatchedOnly: Bool) {
@@ -511,4 +566,266 @@ struct AppListView: View {
 struct URLIdentifiable: Identifiable {
     let url: URL
     var id: String { url.absoluteString }
+}
+
+/// Attaches a horizontal pan to the app list so a swipe anywhere on the list
+/// changes the scope bar. Vertical scrolling and row swipe actions stay intact.
+private struct ScopeSwipeAnchor: UIViewRepresentable {
+    var onShift: (Int) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIView(context: Context) -> AnchorView {
+        let view = AnchorView()
+        view.coordinator = context.coordinator
+        return view
+    }
+
+    func updateUIView(_ uiView: AnchorView, context: Context) {
+        context.coordinator.onShift = onShift
+        uiView.coordinator = context.coordinator
+        uiView.attachIfPossible()
+    }
+
+    final class AnchorView: UIView {
+        weak var coordinator: Coordinator?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+            isAccessibilityElement = false
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            attachIfPossible()
+            DispatchQueue.main.async { [weak self] in
+                self?.attachIfPossible()
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            attachIfPossible()
+        }
+
+        func attachIfPossible() {
+            guard window != nil else { return }
+            coordinator?.attach(from: self)
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onShift: ((Int) -> Void)?
+
+        private weak var scrollView: UIScrollView?
+        private var pan: UIPanGestureRecognizer?
+        private var lockedOffsetY: CGFloat?
+        private var lockedHorizontal = false
+        private var gaveUp = false
+        private var locateAttempts = 0
+
+        deinit {
+            if let pan {
+                pan.view?.removeGestureRecognizer(pan)
+            }
+        }
+
+        func attach(from anchor: UIView) {
+            if let scrollView, pan?.view === scrollView {
+                return
+            }
+            if scrollView != nil, pan?.view == nil {
+                self.scrollView = nil
+                locateAttempts = 0
+            }
+            // Ignore passes that happen before the list column has a real size.
+            guard anchor.bounds.height > 120 else { return }
+            guard locateAttempts < 30 else { return }
+            locateAttempts += 1
+            guard let scrollView = Self.locateListScrollView(from: anchor) else { return }
+            install(on: scrollView)
+        }
+
+        private func install(on scrollView: UIScrollView) {
+            if let existing = scrollView.gestureRecognizers?.first(where: { $0.name == Self.gestureName }),
+               existing !== pan {
+                scrollView.removeGestureRecognizer(existing)
+            }
+            if pan?.view === scrollView {
+                self.scrollView = scrollView
+                return
+            }
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+            pan.name = Self.gestureName
+            pan.delegate = self
+            pan.maximumNumberOfTouches = 1
+            pan.cancelsTouchesInView = false
+            pan.delaysTouchesBegan = false
+            pan.delaysTouchesEnded = false
+            scrollView.addGestureRecognizer(pan)
+            self.pan = pan
+            self.scrollView = scrollView
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: pan.view)
+            // A vertical drag belongs to the list. Only claim clearly horizontal movement.
+            guard abs(velocity.x) > abs(velocity.y), abs(velocity.x) > 20 else { return false }
+            if let view = pan.view {
+                let x = pan.location(in: view).x
+                let leadingDistance = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+                    ? view.bounds.width - x
+                    : x
+                if leadingDistance < 28 { return false }
+            }
+            return true
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            if otherGestureRecognizer === scrollView?.panGestureRecognizer {
+                return true
+            }
+            let typeName = NSStringFromClass(type(of: otherGestureRecognizer))
+            return typeName.contains("SwipeAction")
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            otherGestureRecognizer is UIScreenEdgePanGestureRecognizer
+        }
+
+        @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
+            guard let scrollView = pan.view as? UIScrollView else { return }
+            switch pan.state {
+            case .began:
+                lockedOffsetY = nil
+                lockedHorizontal = false
+                gaveUp = false
+            case .changed:
+                guard !gaveUp else { return }
+                let translation = pan.translation(in: scrollView)
+                if !lockedHorizontal {
+                    if abs(translation.y) > 12, abs(translation.y) >= abs(translation.x) {
+                        gaveUp = true
+                        return
+                    }
+                    if abs(translation.x) > 18, abs(translation.x) > abs(translation.y) * 1.25 {
+                        lockedHorizontal = true
+                        lockedOffsetY = scrollView.contentOffset.y
+                    }
+                }
+                if lockedHorizontal, let lockedOffsetY,
+                   abs(scrollView.contentOffset.y - lockedOffsetY) > 0.5 {
+                    scrollView.contentOffset.y = lockedOffsetY
+                }
+            case .ended:
+                let translation = pan.translation(in: scrollView)
+                let velocity = pan.velocity(in: scrollView)
+                let horizontal = lockedHorizontal && !gaveUp && abs(translation.x) > abs(translation.y)
+                let distanceReached = abs(translation.x) > 48
+                    || (abs(translation.x) > 20 && abs(velocity.x) > 650)
+                lockedOffsetY = nil
+                lockedHorizontal = false
+                gaveUp = false
+                guard horizontal, distanceReached, !Self.isShowingRowActions(scrollView) else { return }
+                let isRTL = scrollView.effectiveUserInterfaceLayoutDirection == .rightToLeft
+                let forward = isRTL ? translation.x > 0 : translation.x < 0
+                onShift?(forward ? 1 : -1)
+            default:
+                lockedOffsetY = nil
+                lockedHorizontal = false
+                gaveUp = false
+            }
+        }
+
+        private static let gestureName = "trollfools.scopeSwipe"
+
+        private static func locateListScrollView(from anchor: UIView) -> UIScrollView? {
+            var current: UIView? = anchor.superview
+            var level = 0
+            while let view = current, level < 12 {
+                if let list = listScrollView(view), list.bounds.height > 120 {
+                    return list
+                }
+                current = view.superview
+                level += 1
+            }
+
+            var responder: UIResponder? = anchor
+            while let current = responder {
+                if let viewController = current as? UIViewController {
+                    var best: UIScrollView?
+                    largestList(in: viewController.view, excluding: anchor, depth: 0, best: &best)
+                    return best
+                }
+                responder = current.next
+            }
+            return nil
+        }
+
+        private static func listScrollView(_ view: UIView) -> UIScrollView? {
+            if view is UITableView || view is UICollectionView {
+                return view as? UIScrollView
+            }
+            return nil
+        }
+
+        private static func largestList(in view: UIView, excluding: UIView, depth: Int, best: inout UIScrollView?) {
+            if view !== excluding,
+               let scrollView = listScrollView(view),
+               scrollView.bounds.height > 120,
+               scrollView.bounds.height > (best?.bounds.height ?? 0) {
+                best = scrollView
+            }
+            guard depth < 16 else { return }
+            for subview in view.subviews {
+                largestList(in: subview, excluding: excluding, depth: depth + 1, best: &best)
+            }
+        }
+
+        private static func isShowingRowActions(_ scrollView: UIScrollView) -> Bool {
+            let cells: [UIView]
+            if let tableView = scrollView as? UITableView {
+                cells = tableView.visibleCells
+            } else if let collectionView = scrollView as? UICollectionView {
+                cells = collectionView.visibleCells
+            } else {
+                return false
+            }
+            return cells.contains(where: cellIsRevealingSwipeAction)
+        }
+
+        private static func cellIsRevealingSwipeAction(_ cell: UIView) -> Bool {
+            if let tableCell = cell as? UITableViewCell {
+                if tableCell.showingDeleteConfirmation { return true }
+                if abs(tableCell.contentView.frame.minX) > 8 { return true }
+            }
+            return subtreeContainsSwipeAction(cell, depth: 0)
+        }
+
+        private static func subtreeContainsSwipeAction(_ view: UIView, depth: Int) -> Bool {
+            if depth > 8 { return false }
+            if NSStringFromClass(type(of: view)).contains("SwipeAction") { return true }
+            for subview in view.subviews {
+                if subtreeContainsSwipeAction(subview, depth: depth + 1) { return true }
+            }
+            return false
+        }
+    }
 }

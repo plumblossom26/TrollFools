@@ -23,9 +23,18 @@ struct PlugInCell: View {
     @State var isEnabled: Bool = false
 
     let plugIn: InjectedPlugIn
+    let onReplace: () -> Void
+    let onInspect: () -> Void
 
-    init(_ plugIn: InjectedPlugIn, quickLookExport: Binding<URL?>) {
+    init(
+        _ plugIn: InjectedPlugIn,
+        quickLookExport: Binding<URL?>,
+        onReplace: @escaping () -> Void,
+        onInspect: @escaping () -> Void
+    ) {
         self.plugIn = plugIn
+        self.onReplace = onReplace
+        self.onInspect = onInspect
         _quickLookExport = quickLookExport
     }
 
@@ -75,7 +84,7 @@ struct PlugInCell: View {
                             .lineLimit(2)
                     }
 
-                    Text(gDateFormatter.string(from: plugIn.createdAt))
+                    Text(gDateFormatter.string(from: plugIn.lastUsedAt))
                         .font(.subheadline)
                         .lineLimit(1)
                 }
@@ -88,6 +97,14 @@ struct PlugInCell: View {
             ejectList.togglePlugIn(plugIn, isEnabled: value)
         }
         .contextMenu {
+            Button(action: onReplace) {
+                Label(NSLocalizedString("Replace Plug-In", comment: ""), systemImage: "arrow.triangle.2.circlepath")
+            }
+
+            Button(action: onInspect) {
+                Label(NSLocalizedString("View Dependencies", comment: ""), systemImage: "link")
+            }
+
             if #available(iOS 16.4, *) {
                 ShareLink(item: plugIn.url) {
                     Label(NSLocalizedString("Export", comment: ""), systemImage: "square.and.arrow.up")
