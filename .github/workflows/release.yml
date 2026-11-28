@@ -6,6 +6,9 @@ on:
     branches:
       - release
 
+permissions:
+  contents: write
+
 env:
   THEOS: ""
   VERSION: "0.0.0-0"
