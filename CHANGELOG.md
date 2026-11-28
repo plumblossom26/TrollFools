@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.4.2 Build 260 (2026-11-29)
+
+左右滑动切换顶部分段时，高亮和列表会更快跟上。
+
+------
+
+## 4.4.2 Build 260 (2026-11-29) [EN]
+
+Switching the top scope bar with a horizontal swipe updates the highlight and the list sooner.
+
+------
+
 ## 4.3 Build 253 (2026-04-23)
 
 修复与 MachOKit 有关的一处断言崩溃。

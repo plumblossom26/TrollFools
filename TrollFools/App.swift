@@ -23,6 +23,9 @@ final class App: ObservableObject {
     @Published var isInjected: Bool
     @Published var hasPersistedAssets: Bool
 
+    /// First-letter bucket used to group the app list. Computed once so a scope
+    /// change does not transliterate every name again.
+    let sectionKey: String
     lazy var icon: UIImage? = UIImage._applicationIconImage(forBundleIdentifier: bid, format: 0, scale: 3.0)
     var alternateIcon: UIImage?
 
@@ -58,6 +61,7 @@ final class App: ObservableObject {
         self.hasPersistedAssets = InjectorV3.main.hasPersistedAssets(bid: bid)
         self.alternateIcon = alternateIcon
         self.isAdvertisement = isAdvertisement
+        self.sectionKey = Self.sectionKey(for: name)
         self.latinName = name
             .applyingTransform(.toLatin, reverse: false)?
             .applyingTransform(.stripDiacritics, reverse: false)?
@@ -69,6 +73,23 @@ final class App: ObservableObject {
                 self?._reload()
             }
             .store(in: &cancellables)
+    }
+
+    static func sectionKey(for name: String) -> String {
+        let latin = name
+            .trimmingCharacters(in: .controlCharacters)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .applyingTransform(.stripCombiningMarks, reverse: false)?
+            .applyingTransform(.toLatin, reverse: false)?
+            .applyingTransform(.stripDiacritics, reverse: false)
+        var key = latin.map { String($0.prefix(1)).uppercased() } ?? "#"
+        if key.isEmpty {
+            key = "#"
+        }
+        if let scalar = UnicodeScalar(key), AppListModel.allowsSectionKey(scalar) {
+            return key
+        }
+        return "#"
     }
 
     func reload() {

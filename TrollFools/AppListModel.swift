@@ -75,21 +75,33 @@ final class AppListModel: ObservableObject {
     private let applicationChanged = PassthroughSubject<Void, Never>()
     private var cancellables = Set<AnyCancellable>()
     private var darwinNotifyToken: Int32 = NOTIFY_TOKEN_INVALID
+    private var isFilterScheduled = false
 
     init(selectorURL: URL? = nil) {
         self.selectorURL = selectorURL
         favoriteBids = UserDefaults.standard.stringArray(forKey: Self.favoriteBidsStorageKey) ?? []
         reload()
 
-        Publishers.CombineLatest(
-            $filter,
-            $activeScope
-        )
-        .throttle(for: 0.5, scheduler: DispatchQueue.main, latest: true)
-        .sink { [weak self] _ in
-            self?.performFilter()
-        }
-        .store(in: &cancellables)
+        // Scope changes used to share the search-field throttle, so the scope bar
+        // waited half a second. Refresh on the next common-mode turn instead:
+        // that still runs while the list is tracking, and it stays off the
+        // highlight's current turn.
+        $activeScope
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in
+                self?.schedulePerformFilter()
+            }
+            .store(in: &cancellables)
+
+        $filter
+            .removeDuplicates()
+            .dropFirst()
+            .throttle(for: 0.5, scheduler: DispatchQueue.main, latest: true)
+            .sink { [weak self] _ in
+                self?.performFilter()
+            }
+            .store(in: &cancellables)
 
         applicationChanged
             .throttle(for: 0.5, scheduler: DispatchQueue.main, latest: true)
@@ -118,6 +130,19 @@ final class AppListModel: ObservableObject {
         allApplications.forEach { $0.appList = self }
         _allApplications = allApplications
         performFilter()
+    }
+
+    /// Coalesces scope-driven rebuilds onto the common run-loop modes.
+    /// `DispatchQueue.main` does not drain during scroll tracking, which held
+    /// the new scope until the finger lifted.
+    private func schedulePerformFilter() {
+        guard !isFilterScheduled else { return }
+        isFilterScheduled = true
+        RunLoop.main.perform(inModes: [.common]) { [weak self] in
+            guard let self else { return }
+            self.isFilterScheduled = false
+            self.performFilter()
+        }
     }
 
     func performFilter() {
@@ -247,25 +272,15 @@ extension AppListModel {
     static let allowedCharacters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ#"
     private static let allowedCharacterSet = CharacterSet(charactersIn: allowedCharacters)
 
+    static func allowsSectionKey(_ scalar: UnicodeScalar) -> Bool {
+        allowedCharacterSet.contains(scalar)
+    }
+
     private static func groupedAppList(_ apps: [App]) -> OrderedDictionary<String, [App]> {
         var groupedApps = OrderedDictionary<String, [App]>()
 
         for app in apps {
-            var key = app.name
-                .trimmingCharacters(in: .controlCharacters)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .applyingTransform(.stripCombiningMarks, reverse: false)?
-                .applyingTransform(.toLatin, reverse: false)?
-                .applyingTransform(.stripDiacritics, reverse: false)?
-                .prefix(1).uppercased() ?? "#"
-
-            if let scalar = UnicodeScalar(key) {
-                if !allowedCharacterSet.contains(scalar) {
-                    key = "#"
-                }
-            } else {
-                key = "#"
-            }
+            let key = app.sectionKey
 
             if groupedApps[key] == nil {
                 groupedApps[key] = []

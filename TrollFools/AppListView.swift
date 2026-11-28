@@ -123,6 +123,7 @@ struct AppListView: View {
                 selectorOpenedURL = urlIdent
             }
             .onAppear {
+                Self.scopeChangeFeedback.prepare()
                 if Double.random(in: 0 ..< 1) < 0.1 {
                     isAdvertisementHidden = false
                 }
@@ -526,22 +527,39 @@ struct AppListView: View {
 
     private static let scopeChangeFeedback = UISelectionFeedbackGenerator()
 
-    /// Moves the scope bar by one segment, wrapping past either end.
+    /// Index the scope bar would land on after moving by `delta`, wrapping at both ends.
     /// A negative delta goes to the previous scope.
-    private func shiftScope(by delta: Int) {
+    private func scopeIndex(shiftingBy delta: Int) -> (index: Int, scope: Scope)? {
         let scopes = Scope.allCases
         let count = scopes.count
-        guard count > 1, let current = scopes.firstIndex(of: appList.activeScope) else { return }
+        guard count > 1, let current = scopes.firstIndex(of: appList.activeScope) else { return nil }
         let next = (current + delta % count + count) % count
+        guard let scope = Scope(rawValue: next) else { return nil }
+        return (next, scope)
+    }
 
-        Self.scopeChangeFeedback.selectionChanged()
-        if let searchBar = searchViewModel.searchController?.searchBar,
-           searchBar.selectedScopeButtonIndex != next {
-            searchBar.selectedScopeButtonIndex = next
+    /// Moves the scope bar by one segment, wrapping past either end.
+    private func shiftScope(by delta: Int) {
+        guard let next = scopeIndex(shiftingBy: delta) else { return }
+        let feedback = Self.scopeChangeFeedback
+        feedback.selectionChanged()
+        feedback.prepare()
+        applyScopeButtonIndex(next.index)
+        if searchViewModel.searchScopeIndex != next.index {
+            searchViewModel.searchScopeIndex = next.index
         }
-        if searchViewModel.searchScopeIndex != next {
-            searchViewModel.searchScopeIndex = next
+        if appList.activeScope != next.scope {
+            appList.activeScope = next.scope
         }
+    }
+
+    /// The navigation bar does not redraw while the list is tracking.
+    /// Laying the scope control out here moves the highlight before the finger lifts.
+    private func applyScopeButtonIndex(_ index: Int) {
+        guard let searchBar = searchViewModel.searchController?.searchBar,
+              searchBar.selectedScopeButtonIndex != index else { return }
+        searchBar.selectedScopeButtonIndex = index
+        searchBar.layoutIfNeeded()
     }
 
     private func reloadSearchBarPlaceholder(_ searchBar: UISearchBar, showPatchedOnly: Bool) {
@@ -569,7 +587,8 @@ struct URLIdentifiable: Identifiable {
 }
 
 /// Horizontal scope swipe. Stays in `.possible` until the drag is far enough to
-/// change scopes, then cancels that touch so the full-width row does not also open.
+/// change scopes, then switches immediately and cancels that touch so the
+/// full-width row does not also open.
 private final class ScopeSwipeGestureRecognizer: UIGestureRecognizer {
     private(set) var translation: CGPoint = .zero
     private(set) var velocity: CGPoint = .zero
@@ -635,9 +654,17 @@ private final class ScopeSwipeGestureRecognizer: UIGestureRecognizer {
         guard let touch = trackedTouch, touches.contains(touch) else { return }
         if let view {
             let point = touch.location(in: view)
+            let dt = max(touch.timestamp - previousTimestamp, 1.0 / 120)
+            velocity = CGPoint(
+                x: (point.x - previousPoint.x) / CGFloat(dt),
+                y: (point.y - previousPoint.y) / CGFloat(dt)
+            )
             translation = CGPoint(x: point.x - startPoint.x, y: point.y - startPoint.y)
         }
         if state == .began || state == .changed {
+            state = .ended
+        } else if state == .possible, Self.qualifies(translation: translation, velocity: velocity) {
+            // The last sample can cross the threshold only as the finger lifts.
             state = .ended
         } else {
             state = .failed
@@ -671,8 +698,8 @@ private final class ScopeSwipeGestureRecognizer: UIGestureRecognizer {
     /// so this must not succeed for a drag that is still only a tap.
     fileprivate static func qualifies(translation: CGPoint, velocity: CGPoint) -> Bool {
         let horizontal = abs(translation.x) > abs(translation.y) * 1.25
-        let distanceReached = abs(translation.x) > 48
-            || (abs(translation.x) > 20 && abs(velocity.x) > 650 && abs(velocity.x) > abs(velocity.y))
+        let distanceReached = abs(translation.x) > 32
+            || (abs(translation.x) > 16 && abs(velocity.x) > 420 && abs(velocity.x) > abs(velocity.y))
         return horizontal && distanceReached
     }
 
@@ -761,6 +788,7 @@ private struct ScopeSwipeAnchor: UIViewRepresentable {
         private var lockedOffsetY: CGFloat?
         private var lockedHorizontal = false
         private var gaveUp = false
+        private var didShift = false
         private var locateAttempts = 0
         private var savedAllowsSelection: Bool?
 
@@ -848,6 +876,9 @@ private struct ScopeSwipeAnchor: UIViewRepresentable {
                 lockedOffsetY = scrollView.contentOffset.y
                 lockedHorizontal = true
                 gaveUp = false
+                // Switch as soon as the drag qualifies. Waiting for the finger
+                // to lift is what made the scope bar feel late.
+                shiftScopeIfNeeded(pan, in: scrollView)
                 suppressRowActivation(on: scrollView)
             case .changed:
                 guard lockedHorizontal, !gaveUp else { return }
@@ -861,27 +892,32 @@ private struct ScopeSwipeAnchor: UIViewRepresentable {
                     scrollView.contentOffset.y = lockedOffsetY
                 }
             case .ended:
-                let translation = pan.translation
-                let velocity = pan.velocity
-                let horizontal = lockedHorizontal && !gaveUp && abs(translation.x) > abs(translation.y)
-                let distanceReached = abs(translation.x) > 48
-                    || (abs(translation.x) > 20 && abs(velocity.x) > 650)
-                let shift = horizontal && distanceReached && !Self.isShowingRowActions(scrollView)
-                lockedOffsetY = nil
-                lockedHorizontal = false
-                gaveUp = false
-                if shift {
-                    let isRTL = scrollView.effectiveUserInterfaceLayoutDirection == .rightToLeft
-                    let forward = isRTL ? translation.x > 0 : translation.x < 0
-                    onShift?(forward ? 1 : -1)
+                if lockedOffsetY == nil {
+                    suppressRowActivation(on: scrollView)
                 }
-                scheduleRestoreRowActivation()
+                shiftScopeIfNeeded(pan, in: scrollView)
+                finishScopePan()
             default:
-                lockedOffsetY = nil
-                lockedHorizontal = false
-                gaveUp = false
-                scheduleRestoreRowActivation()
+                finishScopePan()
             }
+        }
+
+        private func shiftScopeIfNeeded(_ pan: ScopeSwipeGestureRecognizer, in scrollView: UIScrollView) {
+            guard !didShift, !gaveUp else { return }
+            guard abs(pan.translation.x) > abs(pan.translation.y) else { return }
+            guard !Self.isShowingRowActions(scrollView) else { return }
+            didShift = true
+            let isRTL = scrollView.effectiveUserInterfaceLayoutDirection == .rightToLeft
+            let forward = isRTL ? pan.translation.x > 0 : pan.translation.x < 0
+            onShift?(forward ? 1 : -1)
+        }
+
+        private func finishScopePan() {
+            lockedOffsetY = nil
+            lockedHorizontal = false
+            gaveUp = false
+            didShift = false
+            scheduleRestoreRowActivation()
         }
 
         /// The row is full width, so a horizontal swipe still ends inside it.
