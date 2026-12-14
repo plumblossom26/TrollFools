@@ -1,1 +1,2 @@
 "CFBundleDisplayName" = "TrollFools";
+"NSLocalNetworkUsageDescription" = "TrollFools uses the local network to receive plug-in push notifications and auto-injection requests from your computer.";

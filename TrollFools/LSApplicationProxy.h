@@ -9,8 +9,8 @@
 
 + (LSApplicationProxy *)applicationProxyForIdentifier:(NSString *)bundleIdentifier;
 
-- (BOOL)installed;
-- (BOOL)restricted;
+- (BOOL)isInstalled;
+- (BOOL)isRestricted;
 
 - (NSString *)applicationIdentifier;
 - (NSString *)localizedName;

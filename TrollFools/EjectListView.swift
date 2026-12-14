@@ -25,6 +25,7 @@ struct EjectListView: View {
     @State var isReplaceImporterPresented = false
     @State var replacingPlugIn: InjectedPlugIn?
     @State var pendingReplaceURLs: [URL]?
+    @State var pendingReplaceSourceURLs: [URL]?
     @State var isReplaceConfirmPresented = false
     @State var isReplaceDebWarningPresented = false
     @State var isReplacing = false
@@ -289,6 +290,7 @@ struct EjectListView: View {
                 InjectView(
                     ejectList.app,
                     urlList: pendingReplaceURLs,
+                    sourceURLs: pendingReplaceSourceURLs ?? pendingReplaceURLs,
                     hostPreferences: replacementPreferences(for: replacingPlugIn, urls: pendingReplaceURLs),
                     replacing: replacingPlugIn
                 )
@@ -313,31 +315,61 @@ struct EjectListView: View {
         HStack(spacing: 12) {
             leading()
                 .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .center)
                 .contentShape(Rectangle())
 
             trailing()
                 .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .center)
                 .contentShape(Rectangle())
         }
         .buttonStyle(BorderlessButtonStyle())
+    }
+
+    private func actionLabelContent(
+        _ title: String,
+        systemImage: String,
+        showsProgress: Bool = false,
+        alignment: Alignment
+    ) -> some View {
+        HStack(spacing: 0) {
+            if alignment != .leading {
+                Spacer(minLength: 0)
+            }
+
+            HStack(spacing: 8) {
+                Label {
+                    Text(title)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                } icon: {
+                    Image(systemName: systemImage)
+                }
+
+                if showsProgress {
+                    ProgressView()
+                        .progressViewStyle(CircularProgressViewStyle())
+                        .transition(.opacity)
+                }
+            }
+
+            if alignment != .trailing {
+                Spacer(minLength: 0)
+            }
+        }
+        .contentShape(Rectangle())
     }
 
     var restoreButton: some View {
         Button {
             restoreLastEnabled()
         } label: {
-            HStack {
-                Label(NSLocalizedString("Restore Last Enabled", comment: ""), systemImage: "arrow.counterclockwise")
-
-                Spacer()
-
-                if isEnablingAll {
-                    ProgressView()
-                        .progressViewStyle(CircularProgressViewStyle())
-                }
-            }
+            actionLabelContent(
+                NSLocalizedString("Restore Last Enabled", comment: ""),
+                systemImage: "arrow.counterclockwise",
+                showsProgress: isEnablingAll,
+                alignment: .center
+            )
         }
     }
 
@@ -350,17 +382,12 @@ struct EjectListView: View {
     }
 
     var enableAllButtonLabel: some View {
-        HStack {
-            Label(NSLocalizedString("Enable All", comment: ""), systemImage: "square.stack.3d.up")
-
-            Spacer()
-
-            if isEnablingAll {
-                ProgressView()
-                    .progressViewStyle(CircularProgressViewStyle())
-                    .transition(.opacity)
-            }
-        }
+        actionLabelContent(
+            NSLocalizedString("Enable All", comment: ""),
+            systemImage: "square.stack.3d.up",
+            showsProgress: isEnablingAll,
+            alignment: .center
+        )
     }
 
     var disableAllButton: some View {
@@ -372,17 +399,12 @@ struct EjectListView: View {
     }
 
     var disableAllButtonLabel: some View {
-        HStack {
-            Label(NSLocalizedString("Disable All", comment: ""), systemImage: "square.stack.3d.up.slash")
-
-            Spacer()
-
-            if isDisablingAll {
-                ProgressView()
-                    .progressViewStyle(CircularProgressViewStyle())
-                    .transition(.opacity)
-            }
-        }
+        actionLabelContent(
+            NSLocalizedString("Disable All", comment: ""),
+            systemImage: "square.stack.3d.up.slash",
+            showsProgress: isDisablingAll,
+            alignment: .center
+        )
     }
 
     var deleteAllButton: some View {
@@ -452,14 +474,23 @@ struct EjectListView: View {
                     )
                 )
             ) {
-                Label(NSLocalizedString("Share Enabled", comment: ""), systemImage: "square.and.arrow.up")
+                actionLabelContent(
+                    NSLocalizedString("Share Enabled", comment: ""),
+                    systemImage: "square.and.arrow.up",
+                    alignment: .center
+                )
             }
             .disabled(enabledPlugIns.isEmpty || shouldDisableActions)
         } else {
             Button {
                 exportEnabled()
             } label: {
-                Label(NSLocalizedString("Share Enabled", comment: ""), systemImage: "square.and.arrow.up")
+                actionLabelContent(
+                    NSLocalizedString("Share Enabled", comment: ""),
+                    systemImage: "square.and.arrow.up",
+                    showsProgress: isExportingAll,
+                    alignment: .center
+                )
             }
             .disabled(enabledPlugIns.isEmpty || shouldDisableActions || isExportingAll)
         }
@@ -546,6 +577,8 @@ struct EjectListView: View {
             guard replacingPlugIn != nil, !urls.isEmpty else {
                 return
             }
+            AutoInjectManager.shared.captureBookmarks(for: urls)
+            pendingReplaceSourceURLs = urls
             do {
                 pendingReplaceURLs = try stageImportedPlugIns(urls)
             } catch {
@@ -696,6 +729,12 @@ struct EjectListView: View {
                 injector.desist(disabledURLsToRemove)
             }
 
+            AppUpdateRestoreEngine.recordDesisted(
+                bid: ejectList.app.bid,
+                removedNames: plugInsToRemove.map { $0.url.lastPathComponent }
+            )
+            AutoInjectManager.shared.refreshRestoreStateAsync()
+
             ejectList.app.reload()
             ejectList.reload()
         } catch {
@@ -741,9 +780,21 @@ struct EjectListView: View {
             if plugIn.isEnabled {
                 try injector.eject(plugInURLsToProcess, shouldDesist: false)
                 InjectorV3.removeLastEnabledPlugInNames([plugIn.url.lastPathComponent], bid: ejectList.app.bid)
+                AppUpdateRestoreEngine.recordPlugInsDisabled(
+                    bid: ejectList.app.bid,
+                    removedNames: [plugIn.url.lastPathComponent],
+                    bundleURL: ejectList.app.url,
+                    appName: ejectList.app.name
+                )
             } else {
                 try injector.injectUsingStoredHosts(plugInURLsToProcess, shouldPersist: false)
+                AppUpdateRestoreEngine.recordActiveSnapshot(
+                    bid: ejectList.app.bid,
+                    bundleURL: ejectList.app.url,
+                    appName: ejectList.app.name
+                )
             }
+            AutoInjectManager.shared.refreshRestoreStateAsync()
 
             ejectList.app.reload()
             ejectList.reload()
@@ -829,6 +880,12 @@ struct EjectListView: View {
 
                 do {
                     try injector.injectUsingStoredHosts(plugInURLs, shouldPersist: false)
+                    AppUpdateRestoreEngine.recordActiveSnapshot(
+                        bid: ejectList.app.bid,
+                        bundleURL: ejectList.app.url,
+                        appName: ejectList.app.name
+                    )
+                    AutoInjectManager.shared.refreshRestoreStateAsync()
                 } catch {
                     DispatchQueue.main.async {
                         DDLogError("\(error)", ddlog: InjectorV3.main.logger)
@@ -859,6 +916,12 @@ struct EjectListView: View {
             .filter(\.isEnabled)
             .map { $0.url.lastPathComponent }
         InjectorV3.replaceLastEnabledPlugInNames(enabledNames, bid: ejectList.app.bid)
+        AppUpdateRestoreEngine.recordExplicitDisableAll(
+            bid: ejectList.app.bid,
+            bundleURL: ejectList.app.url,
+            appName: ejectList.app.name
+        )
+        AutoInjectManager.shared.refreshRestoreStateAsync()
         deleteAll(shouldDesist: false)
     }
 
@@ -907,6 +970,10 @@ struct EjectListView: View {
 
                 do {
                     try injector.ejectAll(shouldDesist: shouldDesist)
+                    if shouldDesist {
+                        AppUpdateRestoreEngine.recordDesisted(bid: ejectList.app.bid, removedNames: nil)
+                        AutoInjectManager.shared.refreshRestoreStateAsync()
+                    }
                 } catch {
                     DispatchQueue.main.async {
                         DDLogError("\(error)", ddlog: InjectorV3.main.logger)

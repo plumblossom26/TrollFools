@@ -12,12 +12,14 @@ struct InjectView: View {
     struct SuccessPayload {
         let logFileURL: URL?
         let didUseFallback: Bool
+        let rememberedRuleIDs: [UUID]
     }
 
     @EnvironmentObject var appList: AppListModel
 
     let app: App
     let urlList: [URL]
+    let sourceURLs: [URL]
     let hostPreferences: [String: InjectorV3.HostPreference]
     let replacing: InjectedPlugIn?
 
@@ -32,11 +34,13 @@ struct InjectView: View {
     init(
         _ app: App,
         urlList: [URL],
+        sourceURLs: [URL]? = nil,
         hostPreferences: [String: InjectorV3.HostPreference] = [:],
         replacing: InjectedPlugIn? = nil
     ) {
         self.app = app
         self.urlList = urlList
+        self.sourceURLs = sourceURLs ?? urlList
         self.hostPreferences = hostPreferences
         self.replacing = replacing
         _useWeakReference = AppStorage(wrappedValue: true, "UseWeakReference-\(app.bid)")
@@ -71,7 +75,10 @@ struct InjectView: View {
                         subtitle: payload.didUseFallback
                             ? NSLocalizedString("Completed with compatibility mode. The plug-in may start working after opening some app features.", comment: "")
                             : nil,
-                        logFileURL: payload.logFileURL
+                        logFileURL: payload.logFileURL,
+                        rememberedRuleIDs: payload.rememberedRuleIDs,
+                        targetBid: app.bid,
+                        targetAppName: app.name
                     )
                     .onAppear {
                         app.reload()
@@ -110,9 +117,11 @@ struct InjectView: View {
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)
         .onViewWillAppear { viewController in
-            viewController.navigationController?
-                .view.isUserInteractionEnabled = false
             viewControllerHost.viewController = viewController
+            if injectResult == nil {
+                viewController.navigationController?
+                    .view.isUserInteractionEnabled = false
+            }
         }
         .onAppear {
             DispatchQueue.global(qos: .userInitiated).async {
@@ -125,6 +134,10 @@ struct InjectView: View {
                         .view.isUserInteractionEnabled = true
                 }
             }
+        }
+        .onDisappear {
+            viewControllerHost.viewController?.navigationController?
+                .view.isUserInteractionEnabled = true
         }
     }
 
@@ -175,9 +188,18 @@ struct InjectView: View {
             }
 
             try injector.inject(urlList, shouldPersist: true, hostPreferences: preferences)
+
+            AppUpdateRestoreEngine.recordActiveSnapshot(
+                bid: app.bid,
+                bundleURL: app.url,
+                appName: app.name
+            )
+            AutoInjectManager.shared.refreshRestoreStateAsync()
+
             return .success(SuccessPayload(
                 logFileURL: injector.latestLogFileURL,
-                didUseFallback: injector.didUseMachOEnumerationFallback
+                didUseFallback: injector.didUseMachOEnumerationFallback,
+                rememberedRuleIDs: []
             ))
 
         } catch {

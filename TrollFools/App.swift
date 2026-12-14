@@ -96,6 +96,10 @@ final class App: ObservableObject {
         Self.reloadSubject.send(bid)
     }
 
+    static func notifyReload(bid: String) {
+        reloadSubject.send(bid)
+    }
+
     private func _reload() {
         reloadDetachedStatus()
         reloadInjectedStatus()

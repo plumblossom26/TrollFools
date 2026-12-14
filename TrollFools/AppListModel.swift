@@ -47,6 +47,11 @@ final class AppListModel: ObservableObject {
     static let isLegacyDevice: Bool = { UIScreen.main.fixedCoordinateSpace.bounds.height <= 736.0 }()
     static let hasTrollStore: Bool = { LSApplicationProxy(forIdentifier: "com.opa334.TrollStore") != nil }()
     private var _allApplications: [App] = []
+    var allApplications: [App] { _allApplications }
+
+    func application(for bid: String) -> App? {
+        _allApplications.first { $0.bid == bid }
+    }
 
     let selectorURL: URL?
     var isSelectorMode: Bool { selectorURL != nil }

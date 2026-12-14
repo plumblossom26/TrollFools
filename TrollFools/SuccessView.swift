@@ -12,8 +12,27 @@ struct SuccessView: View {
     let title: String
     let subtitle: String?
     let logFileURL: URL?
+    let rememberedRuleIDs: [UUID]
+    let targetBid: String?
+    let targetAppName: String?
 
     @State private var isLogsPresented = false
+
+    init(
+        title: String,
+        subtitle: String?,
+        logFileURL: URL?,
+        rememberedRuleIDs: [UUID] = [],
+        targetBid: String? = nil,
+        targetAppName: String? = nil
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.logFileURL = logFileURL
+        self.rememberedRuleIDs = rememberedRuleIDs
+        self.targetBid = targetBid
+        self.targetAppName = targetAppName
+    }
 
     var body: some View {
         VStack(spacing: 20) {
@@ -28,6 +47,23 @@ struct SuccessView: View {
             if let subtitle {
                 Text(subtitle)
                     .font(.title3)
+            }
+
+            if let targetBid {
+                Button {
+                    AutoInjectManager.shared.openApplication(bundleID: targetBid)
+                } label: {
+                    Label(
+                        targetAppName.map { String(format: NSLocalizedString("Open %@", comment: ""), $0) }
+                            ?? NSLocalizedString("Open App", comment: ""),
+                        systemImage: "arrow.up.forward.app.fill"
+                    )
+                    .font(.headline)
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .background(Capsule().fill(Color.accentColor))
+                }
             }
 
             if logFileURL != nil {

@@ -69,7 +69,7 @@ struct InjectTargetView: View {
 
     var body: some View {
         if isInjecting {
-            InjectView(app, urlList: pluginURLs, hostPreferences: hostPreferences)
+            InjectView(app, urlList: pluginURLs, sourceURLs: urlList, hostPreferences: hostPreferences)
         } else if let prepareError {
             failureContent(prepareError)
         } else if isPreparing {

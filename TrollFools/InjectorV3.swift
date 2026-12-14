@@ -115,7 +115,8 @@ final class InjectorV3 {
     // MARK: - Instance Methods
 
     func terminateApp() {
-        TFUtilKillAll(executableURL.lastPathComponent, true)
+        let bundlePath = bundleURL.resolvingSymlinksInPath().standardizedFileURL.path
+        TFUtilTerminateProcesses(bundlePath, 0.35)
     }
 
     // MARK: - Logger

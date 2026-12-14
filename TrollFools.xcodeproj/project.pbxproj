@@ -106,6 +106,11 @@
 		CCB6A1192C4A58C7000D75B0 /* OptionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCB6A1182C4A58C7000D75B0 /* OptionView.swift */; };
 		CCB6A11B2C4A6066000D75B0 /* InjectView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCB6A11A2C4A6066000D75B0 /* InjectView.swift */; };
 		A8E21B012F4C880001B7D901 /* InjectTargetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8E21B002F4C880001B7D901 /* InjectTargetView.swift */; };
+		B9F12C012F8A100001C8E101 /* AutoInjectModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9F12C002F8A100001C8E101 /* AutoInjectModels.swift */; };
+		B9F12C032F8A100001C8E102 /* AutoInjectHTTPServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9F12C022F8A100001C8E102 /* AutoInjectHTTPServer.swift */; };
+		B9F12C052F8A100001C8E103 /* AutoInjectManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9F12C042F8A100001C8E103 /* AutoInjectManager.swift */; };
+		B9F12C072F8A100001C8E104 /* AutoInjectView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9F12C062F8A100001C8E104 /* AutoInjectView.swift */; };
+		B9F12C092F8A100001C8E105 /* AppUpdateRestoreManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9F12C082F8A100001C8E105 /* AppUpdateRestoreManager.swift */; };
 		CCC564EB2C4BE8320097C300 /* ldid in Resources */ = {isa = PBXBuildFile; fileRef = CCC564E82C4BE8320097C300 /* ldid */; };
 		CCC564EC2C4BE8470097C300 /* libcrypto.3.dylib in Resources */ = {isa = PBXBuildFile; fileRef = CCC564E62C4BE8320097C300 /* libcrypto.3.dylib */; };
 		CCD3FCAA2E7033A700AEF7F0 /* App+Ads.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCD3FCA92E7033A300AEF7F0 /* App+Ads.swift */; };
@@ -218,6 +223,11 @@
 		CCB6A1182C4A58C7000D75B0 /* OptionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OptionView.swift; sourceTree = "<group>"; };
 		CCB6A11A2C4A6066000D75B0 /* InjectView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InjectView.swift; sourceTree = "<group>"; };
 		A8E21B002F4C880001B7D901 /* InjectTargetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InjectTargetView.swift; sourceTree = "<group>"; };
+		B9F12C002F8A100001C8E101 /* AutoInjectModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoInjectModels.swift; sourceTree = "<group>"; };
+		B9F12C022F8A100001C8E102 /* AutoInjectHTTPServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoInjectHTTPServer.swift; sourceTree = "<group>"; };
+		B9F12C042F8A100001C8E103 /* AutoInjectManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoInjectManager.swift; sourceTree = "<group>"; };
+		B9F12C062F8A100001C8E104 /* AutoInjectView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoInjectView.swift; sourceTree = "<group>"; };
+		B9F12C082F8A100001C8E105 /* AppUpdateRestoreManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdateRestoreManager.swift; sourceTree = "<group>"; };
 		CCC564E62C4BE8320097C300 /* libcrypto.3.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; path = libcrypto.3.dylib; sourceTree = "<group>"; };
 		CCC564E82C4BE8320097C300 /* ldid */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.executable"; path = ldid; sourceTree = "<group>"; };
 		CCD3FCA92E7033A300AEF7F0 /* App+Ads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App+Ads.swift"; sourceTree = "<group>"; };
@@ -304,6 +314,7 @@
 			children = (
 				6124A0732CD2328600C52253 /* AppListCell.swift */,
 				CCF4706D2C4A4BAB008D8197 /* AppListView.swift */,
+				B9F12C062F8A100001C8E104 /* AutoInjectView.swift */,
 				61C7D54B2D82DBAC0064D626 /* DisclaimerView.swift */,
 				CC15490D2C4B80AF00A4173E /* EjectListView.swift */,
 				CC1548D42C4A744300A4173E /* FailureView.swift */,
@@ -336,6 +347,10 @@
 			children = (
 				CCF5A0A32C4D45160097D48D /* AuxiliaryExecute.swift */,
 				CCF5A0A52C4D45400097D48D /* AuxiliaryExecute+Spawn.swift */,
+				B9F12C022F8A100001C8E102 /* AutoInjectHTTPServer.swift */,
+				B9F12C042F8A100001C8E103 /* AutoInjectManager.swift */,
+				B9F12C002F8A100001C8E101 /* AutoInjectModels.swift */,
+				B9F12C082F8A100001C8E105 /* AppUpdateRestoreManager.swift */,
 				CC80616B2E71632E00B1AA3E /* CheckUpdateManager.swift */,
 				CC80616C2E71632E00B1AA3E /* CodableStorage.swift */,
 				614C0C602D7C2EBE007E9184 /* Constants.swift */,
@@ -628,7 +643,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "PATH=\"/opt/homebrew/bin:/usr/local/bin:$PATH\"\nif [ \"$CODE_SIGNING_ALLOWED\" = \"NO\" ] && [ \"$TARGET_DEVICE_PLATFORM_NAME\" != \"iphonesimulator\" ]; then\n  ldid -S${CODE_SIGN_ENTITLEMENTS} ${CODESIGNING_FOLDER_PATH}\nfi\n";
+			shellScript = "PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"\nif [ \"$CODE_SIGNING_ALLOWED\" = \"NO\" ] && [ \"$TARGET_DEVICE_PLATFORM_NAME\" != \"iphonesimulator\" ]; then\n  ldid -S${CODE_SIGN_ENTITLEMENTS} ${CODESIGNING_FOLDER_PATH}\nfi\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -670,6 +685,11 @@
 				CCF5A0A62C4D45400097D48D /* AuxiliaryExecute+Spawn.swift in Sources */,
 				CCB6A11B2C4A6066000D75B0 /* InjectView.swift in Sources */,
 				A8E21B012F4C880001B7D901 /* InjectTargetView.swift in Sources */,
+				B9F12C012F8A100001C8E101 /* AutoInjectModels.swift in Sources */,
+				B9F12C032F8A100001C8E102 /* AutoInjectHTTPServer.swift in Sources */,
+				B9F12C052F8A100001C8E103 /* AutoInjectManager.swift in Sources */,
+				B9F12C072F8A100001C8E104 /* AutoInjectView.swift in Sources */,
+				B9F12C092F8A100001C8E105 /* AppUpdateRestoreManager.swift in Sources */,
 				CCF470732C4A4E81008D8197 /* TrollFoolsStub.m in Sources */,
 				6124A06D2CD2322400C52253 /* App.swift in Sources */,
 				CC15490E2C4B80AF00A4173E /* EjectListView.swift in Sources */,

@@ -1,5 +1,37 @@
 # Changelog
 
+## 4.4.2 Build 261 (2026-12-15)
+
+### 新增
+
+- **便捷注入**：支持为指定应用或全部应用配置本地 / iCloud / SMB 插件目录与文件名关键词（或通配符）规则，手动点击「检查并注入」即可自动识别新版本并支持单文件/多文件一次性批量注入。
+
+### 优化
+
+- 手势切换手感优化。
+
+### 修复
+
+- 修复偶发的应用详情页无法返回首页的 bug。
+
+------
+
+## 4.4.2 Build 261 (2026-12-15) [EN]
+
+### Added
+
+- **Quick Inject**: Configure local / iCloud / SMB plug-in folders and optional filename keywords (or wildcards) per app or across all apps; tap **Check & Inject** to detect new versions and batch-inject one or multiple plug-ins at once.
+
+### Improved
+
+- Refined horizontal swipe gesture feel when switching scopes.
+
+### Fixed
+
+- Fixed an occasional issue where the app detail page could not navigate back to the home list.
+
+------
+
 ## 4.4.2 Build 260 (2026-11-29)
 
 左右滑动切换顶部分段时，高亮和列表会更快跟上。

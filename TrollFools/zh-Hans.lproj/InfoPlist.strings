@@ -1,1 +1,2 @@
 "CFBundleDisplayName" = "巨魔注入器";
+"NSLocalNetworkUsageDescription" = "巨魔注入器需要使用局域网以访问局域网共享目录（SMB）中的插件。";

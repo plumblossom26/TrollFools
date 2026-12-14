@@ -8,8 +8,21 @@
 import SwiftUI
 
 struct OptionView: View {
+    enum ActiveSheet: Identifiable {
+        case settings
+        case autoInject
+
+        var id: String {
+            switch self {
+            case .settings: return "settings"
+            case .autoInject: return "autoInject"
+            }
+        }
+    }
+
     let app: App
 
+    @EnvironmentObject var appList: AppListModel
     @Environment(\.verticalSizeClass) var verticalSizeClass
 
     @State var isImporterPresented = false
@@ -18,7 +31,7 @@ struct OptionView: View {
     @State var isWarningPresented = false
     @State var temporaryResult: Result<[URL], any Error>?
 
-    @State var isSettingsPresented = false
+    @State var activeSheet: ActiveSheet?
     @State var importerResult: Result<[URL], any Error>?
 
     @State var numberOfPlugIns: Int = 0
@@ -100,11 +113,17 @@ struct OptionView: View {
             }
 
             if verticalSizeClass == .regular {
-                Button {
-                    isSettingsPresented = true
-                } label: {
-                    Label(NSLocalizedString("Advanced Settings", comment: ""),
-                          systemImage: "gear")
+                VStack(spacing: 16) {
+                    QuickInjectOptionButton(appBid: app.bid) {
+                        activeSheet = .autoInject
+                    }
+
+                    Button {
+                        activeSheet = .settings
+                    } label: {
+                        Label(NSLocalizedString("Advanced Settings", comment: ""),
+                              systemImage: "gear")
+                    }
                 }
             }
         }
@@ -144,6 +163,7 @@ struct OptionView: View {
             result in
             switch result {
             case let .success(theSuccess):
+                AutoInjectManager.shared.captureBookmarks(for: theSuccess)
                 if #available(iOS 15, *) {
                     if !isWarningHidden && theSuccess.contains(where: { $0.pathExtension.lowercased() == "deb" }) {
                         temporaryResult = result
@@ -157,12 +177,20 @@ struct OptionView: View {
                 isImporterSelected = true
             }
         }
-        .sheet(isPresented: $isSettingsPresented) {
-            if #available(iOS 16, *) {
-                SettingsView(app)
-                    .presentationDetents([.medium, .large])
-            } else {
-                SettingsView(app)
+        .sheet(item: $activeSheet, onDismiss: {
+            recalculatePlugInCount()
+        }) { sheet in
+            switch sheet {
+            case .settings:
+                if #available(iOS 16, *) {
+                    SettingsView(app)
+                        .presentationDetents([.medium, .large])
+                } else {
+                    SettingsView(app)
+                }
+            case .autoInject:
+                AutoInjectView(focusApp: app)
+                    .environmentObject(appList)
             }
         }
     }
@@ -172,7 +200,13 @@ struct OptionView: View {
         ToolbarItemGroup(placement: .topBarTrailing) {
             if verticalSizeClass == .compact {
                 Button {
-                    isSettingsPresented = true
+                    activeSheet = .autoInject
+                } label: {
+                    Label(NSLocalizedString("Quick Inject", comment: ""),
+                          systemImage: "bolt.circle")
+                }
+                Button {
+                    activeSheet = .settings
                 } label: {
                     Label(NSLocalizedString("Advanced Settings", comment: ""),
                           systemImage: "gear")
@@ -195,5 +229,25 @@ struct OptionView: View {
         urls += InjectorV3.main.persistedAssetURLs(bid: app.bid)
             .filter { !enabledNames.contains($0.lastPathComponent) }
         numberOfPlugIns = urls.count
+    }
+}
+
+private struct QuickInjectOptionButton: View {
+    let appBid: String
+    let action: () -> Void
+    @ObservedObject private var autoInjectManager = AutoInjectManager.shared
+
+    var body: some View {
+        let count = autoInjectManager.rules(targeting: appBid).count
+        Button(action: action) {
+            Label(
+                count > 0
+                    ? String(format: NSLocalizedString("Quick Inject (%d)", comment: ""), count)
+                    : NSLocalizedString("Quick Inject", comment: ""),
+                systemImage: count > 0
+                    ? "bolt.circle.fill"
+                    : "bolt.circle"
+            )
+        }
     }
 }

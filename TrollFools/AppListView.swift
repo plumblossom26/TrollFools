@@ -13,13 +13,25 @@ import SwiftUIIntrospect
 typealias Scope = AppListModel.Scope
 
 struct AppListView: View {
+    enum ActiveSheet: Identifiable {
+        case selector(URLIdentifiable)
+        case autoInject
+
+        var id: String {
+            switch self {
+            case let .selector(url): return "selector-\(url.id)"
+            case .autoInject: return "autoInject"
+            }
+        }
+    }
+
     let isPad: Bool = UIDevice.current.userInterfaceIdiom == .pad
 
     @StateObject var searchViewModel = AppListSearchModel()
     @EnvironmentObject var appList: AppListModel
     @Environment(\.verticalSizeClass) var verticalSizeClass
 
-    @State var selectorOpenedURL: URLIdentifiable? = nil
+    @State var activeSheet: ActiveSheet? = nil
     @State var selectedIndex: String? = nil
 
     @State var isWarningPresented = false
@@ -72,12 +84,12 @@ struct AppListView: View {
                     presenting: temporaryOpenedURL
                 ) { result in
                     Button {
-                        selectorOpenedURL = result
+                        activeSheet = .selector(result)
                     } label: {
                         Text(NSLocalizedString("Continue", comment: ""))
                     }
                     Button(role: .destructive) {
-                        selectorOpenedURL = result
+                        activeSheet = .selector(result)
                         isWarningHidden = true
                     } label: {
                         Text(NSLocalizedString("Continue and Don’t Show Again", comment: ""))
@@ -97,45 +109,62 @@ struct AppListView: View {
     }
 
     var content: some View {
-        styledNavigationView
-            .animation(.easeOut, value: appList.activeScopeApps.keys)
-            .sheet(item: $selectorOpenedURL) { urlWrapper in
-                AppListView()
-                    .environmentObject(AppListModel(selectorURL: urlWrapper.url))
-            }
-            .onOpenURL { url in
-                let ext = url.pathExtension.lowercased()
-                guard url.isFileURL,
-                      ext == "dylib" || ext == "deb" || ext == "zip"
-                else {
-                    return
-                }
-
-                let urlIdent = URLIdentifiable(url: preprocessURL(url))
-                if #available(iOS 15, *) {
-                    if !isWarningHidden && ext == "deb" {
-                        temporaryOpenedURL = urlIdent
-                        isWarningPresented = true
-                        return
+        ZStack(alignment: .top) {
+            styledNavigationView
+                .sheet(item: $activeSheet) { sheet in
+                    switch sheet {
+                    case let .selector(urlWrapper):
+                        AppListView()
+                            .environmentObject(AppListModel(selectorURL: urlWrapper.url))
+                    case .autoInject:
+                        AutoInjectView()
+                            .environmentObject(appList)
                     }
                 }
+                .onOpenURL { url in
+                    if AutoInjectManager.shared.handleIncomingURL(url) {
+                        return
+                    }
 
-                selectorOpenedURL = urlIdent
-            }
-            .onAppear {
-                Self.scopeChangeFeedback.prepare()
-                if Double.random(in: 0 ..< 1) < 0.1 {
-                    isAdvertisementHidden = false
+                    let ext = url.pathExtension.lowercased()
+                    guard url.isFileURL,
+                          ext == "dylib" || ext == "deb" || ext == "zip"
+                    else {
+                        return
+                    }
+
+                    AutoInjectManager.shared.captureBookmarks(for: [url])
+                    let urlIdent = URLIdentifiable(url: preprocessURL(url))
+                    if #available(iOS 15, *) {
+                        if !isWarningHidden && ext == "deb" {
+                            temporaryOpenedURL = urlIdent
+                            isWarningPresented = true
+                            return
+                        }
+                    }
+
+                    activeSheet = .selector(urlIdent)
                 }
+                .onAppear {
+                    Self.scopeChangeFeedback.prepare()
+                    if Double.random(in: 0 ..< 1) < 0.1 {
+                        isAdvertisementHidden = false
+                    }
 
-                CheckUpdateManager.shared.checkUpdateIfNeeded { latestVersion, _ in
-                    DispatchQueue.main.async {
-                        withAnimation {
-                            latestVersionString = latestVersion?.tagName
+                    CheckUpdateManager.shared.checkUpdateIfNeeded { latestVersion, _ in
+                        DispatchQueue.main.async {
+                            withAnimation {
+                                latestVersionString = latestVersion?.tagName
+                            }
                         }
                     }
                 }
+
+            if !appList.isSelectorMode {
+                AutoInjectRootBannerOverlay()
+                    .zIndex(20)
             }
+        }
     }
 
     @ViewBuilder
@@ -221,7 +250,10 @@ struct AppListView: View {
                 appList.filter.searchKeyword = $0
             }
             .onReceive(searchViewModel.$searchScopeIndex) {
-                appList.activeScope = Scope(rawValue: $0) ?? .all
+                let scope = Scope(rawValue: $0) ?? .all
+                if appList.activeScope != scope {
+                    appList.activeScope = scope
+                }
             }
             .introspect(.viewController, on: .iOS(.v14, .v15, .v16, .v17, .v18)) { viewController in
                 viewController.navigationItem.hidesSearchBarWhenScrolling = true
@@ -259,7 +291,6 @@ struct AppListView: View {
         }
         .animation(.easeOut, value: combines(
             appList.isRebuildNeeded,
-            appList.activeScope,
             appList.filter,
             appList.unsupportedCount,
             shouldShowAdvertisement,
@@ -280,7 +311,13 @@ struct AppListView: View {
                     }
                 }
             }
-            ToolbarItem(placement: .navigationBarTrailing) {
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
+                if !appList.isSelectorMode {
+                    QuickInjectToolbarButton {
+                        activeSheet = .autoInject
+                    }
+                }
+
                 Button {
                     appList.filter.showPatchedOnly.toggle()
                 } label: {
@@ -586,6 +623,49 @@ struct URLIdentifiable: Identifiable {
     var id: String { url.absoluteString }
 }
 
+private struct QuickInjectToolbarButton: View {
+    let action: () -> Void
+    @ObservedObject private var autoInjectManager = AutoInjectManager.shared
+
+    private var isActive: Bool {
+        autoInjectManager.isScanning || autoInjectManager.isInjecting
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: isActive ? "bolt.circle.fill" : "bolt.circle")
+        }
+        .accessibilityLabel(NSLocalizedString("Quick Inject", comment: ""))
+    }
+}
+
+private struct AutoInjectRootBannerOverlay: View {
+    @ObservedObject private var autoInjectManager = AutoInjectManager.shared
+
+    var body: some View {
+        Group {
+            if autoInjectManager.presentedQuickInjectSheetCount == 0,
+               let banner = autoInjectManager.activeBanner
+            {
+                AutoInjectStatusBannerView(
+                    banner: banner,
+                    onOpenTarget: {
+                        autoInjectManager.openBannerTargetNow()
+                    },
+                    onCancelLaunch: {
+                        autoInjectManager.cancelPendingLaunch()
+                    },
+                    onDismiss: {
+                        autoInjectManager.dismissBanner()
+                    }
+                )
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: autoInjectManager.activeBanner?.id)
+    }
+}
+
 /// Horizontal scope swipe. Stays in `.possible` until the drag is far enough to
 /// change scopes, then switches immediately and cancels that touch so the
 /// full-width row does not also open.
@@ -595,23 +675,28 @@ private final class ScopeSwipeGestureRecognizer: UIGestureRecognizer {
 
     private var trackedTouch: UITouch?
     private var startPoint: CGPoint = .zero
+    private var startTimestamp: TimeInterval = 0
     private var previousPoint: CGPoint = .zero
     private var previousTimestamp: TimeInterval = 0
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        let touchCount = event.allTouches?.count ?? touches.count
+        let touchCount = Self.activeTouchCount(in: event, fallback: touches.count)
         guard state == .possible, trackedTouch == nil, touches.count == 1, touchCount == 1,
               let touch = touches.first, let view else {
             failOrCancel()
             return
         }
-        let point = touch.location(in: view)
-        if Self.leadingDistance(of: point, in: view) < 28 {
+        let localPoint = touch.location(in: view)
+        if Self.leadingDistance(of: localPoint, in: view) < 28 {
             state = .failed
             return
         }
+        // Measure in window coordinates so scrollView contentOffset changes
+        // (deceleration, bounce, or list height changes) never corrupt translation.y.
+        let point = touch.location(in: Self.coordinateView(for: view))
         trackedTouch = touch
         startPoint = point
+        startTimestamp = touch.timestamp
         previousPoint = point
         previousTimestamp = touch.timestamp
         translation = .zero
@@ -620,24 +705,27 @@ private final class ScopeSwipeGestureRecognizer: UIGestureRecognizer {
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let touch = trackedTouch, touches.contains(touch), let view else { return }
-        if (event.allTouches?.count ?? 0) > 1 {
+        if Self.activeTouchCount(in: event, fallback: touches.count) > 1 {
             failOrCancel()
             return
         }
-        let point = touch.location(in: view)
-        let dt = max(touch.timestamp - previousTimestamp, 1.0 / 120)
-        velocity = CGPoint(
-            x: (point.x - previousPoint.x) / CGFloat(dt),
-            y: (point.y - previousPoint.y) / CGFloat(dt)
-        )
-        previousPoint = point
-        previousTimestamp = touch.timestamp
+        let point = touch.location(in: Self.coordinateView(for: view))
+        if point != previousPoint {
+            let dt = max(touch.timestamp - previousTimestamp, 1.0 / 120)
+            velocity = CGPoint(
+                x: (point.x - previousPoint.x) / CGFloat(dt),
+                y: (point.y - previousPoint.y) / CGFloat(dt)
+            )
+            previousPoint = point
+            previousTimestamp = touch.timestamp
+        }
         translation = CGPoint(x: point.x - startPoint.x, y: point.y - startPoint.y)
 
         switch state {
         case .possible:
-            // A vertical drag belongs to the list. Give up before claiming the touch.
-            if abs(translation.y) > 12, abs(translation.y) >= abs(translation.x) {
+            // A clearly vertical drag belongs to the list. Allow a slight thumb arc
+            // on quick consecutive horizontal swipes before giving up.
+            if abs(translation.y) > 20, abs(translation.y) > abs(translation.x) * 1.25 {
                 state = .failed
                 return
             }
@@ -653,13 +741,21 @@ private final class ScopeSwipeGestureRecognizer: UIGestureRecognizer {
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let touch = trackedTouch, touches.contains(touch) else { return }
         if let view {
-            let point = touch.location(in: view)
-            let dt = max(touch.timestamp - previousTimestamp, 1.0 / 120)
-            velocity = CGPoint(
-                x: (point.x - previousPoint.x) / CGFloat(dt),
-                y: (point.y - previousPoint.y) / CGFloat(dt)
-            )
+            let point = touch.location(in: Self.coordinateView(for: view))
             translation = CGPoint(x: point.x - startPoint.x, y: point.y - startPoint.y)
+            if point != previousPoint {
+                let dt = max(touch.timestamp - previousTimestamp, 1.0 / 120)
+                velocity = CGPoint(
+                    x: (point.x - previousPoint.x) / CGFloat(dt),
+                    y: (point.y - previousPoint.y) / CGFloat(dt)
+                )
+            } else if velocity == .zero {
+                let totalDt = max(touch.timestamp - startTimestamp, 1.0 / 120)
+                velocity = CGPoint(
+                    x: translation.x / CGFloat(totalDt),
+                    y: translation.y / CGFloat(totalDt)
+                )
+            }
         }
         if state == .began || state == .changed {
             state = .ended
@@ -681,6 +777,7 @@ private final class ScopeSwipeGestureRecognizer: UIGestureRecognizer {
         translation = .zero
         velocity = .zero
         startPoint = .zero
+        startTimestamp = 0
         previousPoint = .zero
         previousTimestamp = 0
     }
@@ -717,10 +814,24 @@ private final class ScopeSwipeGestureRecognizer: UIGestureRecognizer {
         }
     }
 
+    private static func coordinateView(for view: UIView) -> UIView {
+        view.window ?? view.superview ?? view
+    }
+
+    private static func activeTouchCount(in event: UIEvent, fallback: Int) -> Int {
+        guard let allTouches = event.allTouches else { return fallback }
+        return allTouches.reduce(into: 0) { count, touch in
+            if touch.phase != .ended && touch.phase != .cancelled {
+                count += 1
+            }
+        }
+    }
+
     private static func leadingDistance(of point: CGPoint, in view: UIView) -> CGFloat {
-        view.effectiveUserInterfaceLayoutDirection == .rightToLeft
-            ? view.bounds.width - point.x
-            : point.x
+        let localX = point.x - view.bounds.minX
+        return view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+            ? view.bounds.width - localX
+            : localX
     }
 }
 
@@ -873,32 +984,50 @@ private struct ScopeSwipeAnchor: UIViewRepresentable {
             guard let scrollView = pan.view as? UIScrollView else { return }
             switch pan.state {
             case .began:
-                lockedOffsetY = scrollView.contentOffset.y
+                let offsetY = scrollView.contentOffset.y
+                lockedOffsetY = offsetY
                 lockedHorizontal = true
                 gaveUp = false
+                // Cancel the list's pan gesture so lifting the finger after a
+                // horizontal swipe never leaves the scroll view decelerating into
+                // the next consecutive swipe.
+                cancelScrollPan(on: scrollView, lockingOffsetY: offsetY)
                 // Switch as soon as the drag qualifies. Waiting for the finger
                 // to lift is what made the scope bar feel late.
                 shiftScopeIfNeeded(pan, in: scrollView)
                 suppressRowActivation(on: scrollView)
             case .changed:
                 guard lockedHorizontal, !gaveUp else { return }
-                let translation = pan.translation
-                if abs(translation.y) > 12, abs(translation.y) >= abs(translation.x) {
-                    gaveUp = true
-                    return
-                }
-                if let lockedOffsetY,
+                if !didShift,
+                   let lockedOffsetY,
                    abs(scrollView.contentOffset.y - lockedOffsetY) > 0.5 {
                     scrollView.contentOffset.y = lockedOffsetY
                 }
             case .ended:
                 if lockedOffsetY == nil {
+                    cancelScrollPan(on: scrollView, lockingOffsetY: scrollView.contentOffset.y)
                     suppressRowActivation(on: scrollView)
                 }
                 shiftScopeIfNeeded(pan, in: scrollView)
                 finishScopePan()
             default:
                 finishScopePan()
+            }
+        }
+
+        private func cancelScrollPan(on scrollView: UIScrollView, lockingOffsetY offsetY: CGFloat) {
+            let scrollPan = scrollView.panGestureRecognizer
+            if scrollPan.isEnabled {
+                scrollPan.isEnabled = false
+                scrollPan.isEnabled = true
+            }
+            let minY = -scrollView.adjustedContentInset.top
+            let maxY = max(minY, scrollView.contentSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom)
+            let clampedY = min(max(offsetY, minY), maxY)
+            var offset = scrollView.contentOffset
+            if abs(offset.y - clampedY) > 0.5 || scrollView.isDecelerating {
+                offset.y = clampedY
+                scrollView.setContentOffset(offset, animated: false)
             }
         }
 
