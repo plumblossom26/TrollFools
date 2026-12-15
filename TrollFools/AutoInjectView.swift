@@ -864,8 +864,8 @@ struct QuickInjectHistoryView: View {
         .navigationTitle(NSLocalizedString("Injection History", comment: ""))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !manager.history.isEmpty {
-                ToolbarItem(placement: .navigationBarTrailing) {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                if !manager.history.isEmpty {
                     Button(NSLocalizedString("Clear", comment: "")) {
                         manager.clearHistory()
                     }
