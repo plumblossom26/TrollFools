@@ -1,1 +1,2 @@
 "CFBundleDisplayName" = "TrollFools";
+"NSLocalNetworkUsageDescription" = "TrollFools sử dụng mạng cục bộ để truy cập các plug-in được lưu trong thư mục dùng chung SMB trên mạng cục bộ.";

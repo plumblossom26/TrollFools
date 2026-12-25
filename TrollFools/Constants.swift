@@ -12,8 +12,8 @@ enum Constants {
         var values = [
             "FeedbackMailTo": "mailto:82flex@gmail.com",
             "InviteLinkDiscord": "https://discord.gg/P2Hn82zS",
-            "GitHubReleasePage": "https://github.com/Lessica/TrollFools/releases",
-            "GitHubReleaseEndpointForUpgradeCheck": "https://api.github.com/repos/Lessica/TrollFools/releases",
+            "GitHubReleasePage": "https://github.com/plumblossom26/TrollFools/releases",
+            "GitHubReleaseEndpointForUpgradeCheck": "https://api.github.com/repos/plumblossom26/TrollFools/releases",
         ]
         return values
     }()
@@ -33,7 +33,7 @@ enum Constants {
     static let gAppName = (Bundle.main.localizedInfoDictionary?["CFBundleDisplayName"] as? String) ?? "TrollFools"
     static let gAppVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0"
     static let gAppBuildVersion = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "1"
-    static let gAppIdentifier = Bundle.main.bundleIdentifier ?? "wiki.qaq.TrollFools"
+    static let gAppIdentifier = Bundle.main.bundleIdentifier ?? "com.rexin.TrollFools"
     static let gErrorDomain = "\(gAppIdentifier).error"
 
     static let updateManagerCheckInterval: TimeInterval = 7200 // 2 hours

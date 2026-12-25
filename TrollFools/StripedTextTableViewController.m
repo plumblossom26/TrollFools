@@ -15,13 +15,14 @@
 
 @property (nonatomic, strong) NSNumberFormatter *decimalNumberFormatter;
 @property (nonatomic, assign) NSUInteger numberOfTextRowsNotLoaded;
+@property (nonatomic, assign) NSUInteger loadGeneration;
 
 @property (nonatomic, strong) UIBarButtonItem *shareItem;
 @property (nonatomic, strong) UIBarButtonItem *trashItem;
 @property (nonatomic, strong) UIBarButtonItem *dismissItem;
 @property (nonatomic, strong) UISearchController *searchController;
 
-@property (nonatomic, assign) dispatch_source_t autoReloadSource;
+@property (nonatomic, strong) dispatch_source_t autoReloadSource;
 
 @end
 
@@ -34,7 +35,9 @@
 
 - (instancetype)initWithPath:(NSString *)path {
     if (self = [super init]) {
-        _entryPath = path;
+        _entryPath = [path copy];
+        _textRows = @[];
+        _filteredTextRows = @[];
         _rowHeight = UITableViewAutomaticDimension;
         _lineBreakMode = NSLineBreakByWordWrapping;
 
@@ -42,6 +45,21 @@
         _decimalNumberFormatter.numberStyle = NSNumberFormatterDecimalStyle;
     }
     return self;
+}
+
+- (void)reloadWithPath:(NSString *)path {
+    NSString *oldName = [_entryPath lastPathComponent];
+    if (self.autoReloadSource) {
+        dispatch_source_cancel(self.autoReloadSource);
+        self.autoReloadSource = nil;
+    }
+    _entryPath = [path copy];
+    if (self.title.length == 0 || (oldName && [self.title isEqualToString:oldName])) {
+        self.title = _entryPath ? [_entryPath lastPathComponent] : [[self class] viewerName];
+    }
+    if (self.isViewLoaded) {
+        [self loadTextDataFromEntry];
+    }
 }
 
 - (void)viewDidLoad {
@@ -74,16 +92,14 @@
         });
     }
 
-    NSMutableArray <UIBarButtonItem *> *rightBarButtonItems = [NSMutableArray arrayWithCapacity:2];
+    NSMutableArray <UIBarButtonItem *> *rightBarButtonItems = [NSMutableArray arrayWithCapacity:3];
 
     if (self.allowDismissal) {
         [rightBarButtonItems addObject:self.dismissItem];
     }
 
-    if (@available(iOS 16, *)) {
-        if (self.allowShare) {
-            [rightBarButtonItems addObject:self.shareItem];
-        }
+    if (self.allowShare) {
+        [rightBarButtonItems addObject:self.shareItem];
     }
 
     if (self.allowTrash) {
@@ -107,113 +123,187 @@
 
 - (void)reloadTextDataFromEntry:(UIRefreshControl *)sender {
     if (self.searchController.isActive) {
+        if ([sender isRefreshing]) {
+            [sender endRefreshing];
+        }
         return;
     }
     [self loadTextDataFromEntry];
-    if ([sender isRefreshing]) {
-        [sender endRefreshing];
-    }
 }
 
 - (void)loadTextDataFromEntry {
-    NSString *entryPath = self.entryPath;
+    NSString *entryPath = [self.entryPath copy];
     if (!entryPath) {
-        return;
-    }
-    NSURL *fileURL = [NSURL fileURLWithPath:entryPath];
-    NSError *readError = nil;
-    NSFileHandle *textHandler = [NSFileHandle fileHandleForReadingFromURL:fileURL error:&readError];
-    if (readError) {
-        self.textRows = [NSArray arrayWithObjects:readError.localizedDescription, nil];
-        [self.tableView reloadData];
-        return;
-    }
-    if (!textHandler) {
-        return;
-    }
-    if (self.reversed) {
-        unsigned long long seekOffset = 0;
-        [textHandler seekToEndReturningOffset:&seekOffset error:nil];
-        if (seekOffset > 1024 * 1024) {
-            [textHandler seekToOffset:seekOffset - 1024 * 1024 error:nil];
-        } else {
-            [textHandler seekToOffset:0 error:nil];
+        if ([self.refreshControl isRefreshing]) {
+            [self.refreshControl endRefreshing];
         }
-    }
-    NSData *dataPart = [textHandler readDataUpToLength:1024 * 1024 error:nil];
-    [textHandler closeFile];
-    if (!dataPart) {
         return;
     }
-    NSString *stringPart = [[NSString alloc] initWithData:dataPart encoding:NSUTF8StringEncoding];
-    if (!stringPart) {
-        self.textRows = [NSArray arrayWithObjects:[NSString stringWithFormat:NSLocalizedString(@"Cannot parse text with UTF-8 encoding: “%@”.", nil), [entryPath lastPathComponent]], nil];
-        [self.tableView reloadData];
-        return;
-    }
-    if (stringPart.length == 0) {
-        self.textRows = [NSArray arrayWithObjects:[NSString stringWithFormat:NSLocalizedString(@"The content of text file “%@” is empty.", nil), [entryPath lastPathComponent]], nil];
-        [self.tableView reloadData];
-    } else {
-        NSMutableArray <NSString *> *rowTexts = nil;
 
-        if (self.rowSeparator) {
-            rowTexts = [[stringPart componentsSeparatedByString:self.rowSeparator] mutableCopy];
-        } else {
-            rowTexts = [[stringPart componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]] mutableCopy];
-        }
+    self.loadGeneration += 1;
+    NSUInteger generation = self.loadGeneration;
 
-        if (self.rowPrefixRegularExpression) {
-            NSMutableArray <NSString *> *mRowTexts = [NSMutableArray arrayWithCapacity:rowTexts.count];
-            NSMutableString *mRow = nil;
-            for (NSString *row in rowTexts) {
-                if (![self.rowPrefixRegularExpression firstMatchInString:row
-                      options:NSMatchingAnchored
-                      range:NSMakeRange(0, [row length])]
-                    ) {
-                    [mRow appendString:self.rowSeparator ?: @"\n"];
-                    [mRow appendString:row];
+    BOOL reversed = self.reversed;
+    NSString *rowSeparator = [self.rowSeparator copy];
+    NSRegularExpression *rowPrefixRegex = [self.rowPrefixRegularExpression copy];
+    BOOL preserveEmptyLines = self.preserveEmptyLines;
+    BOOL removeDuplicates = self.removeDuplicates;
+    NSUInteger maximumNumberOfRows = self.maximumNumberOfRows;
+    BOOL autoReload = self.autoReload;
+
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSArray <NSString *> *finalRows = @[];
+        NSUInteger notLoadedCount = 0;
+
+        NSURL *fileURL = [NSURL fileURLWithPath:entryPath];
+        NSError *readError = nil;
+        NSFileHandle *textHandler = [NSFileHandle fileHandleForReadingFromURL:fileURL error:&readError];
+        if (readError) {
+            finalRows = @[readError.localizedDescription ?: @""];
+        } else if (textHandler) {
+            BOOL didSeekMidFile = NO;
+            if (reversed) {
+                unsigned long long seekOffset = 0;
+                [textHandler seekToEndReturningOffset:&seekOffset error:nil];
+                if (seekOffset > 1024 * 1024) {
+                    [textHandler seekToOffset:seekOffset - 1024 * 1024 error:nil];
+                    didSeekMidFile = YES;
                 } else {
-                    if (mRow)
-                        [mRowTexts addObject:[mRow stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]];
-                    mRow = [row mutableCopy];
+                    [textHandler seekToOffset:0 error:nil];
                 }
             }
-            if (mRow)
-                [mRowTexts addObject:[mRow stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]];
-            rowTexts = mRowTexts;
-        }
 
-        if (!self.preserveEmptyLines) {
-            [rowTexts removeObject:@""];
-        }
+            NSData *dataPart = [textHandler readDataUpToLength:1024 * 1024 error:nil];
+            [textHandler closeFile];
 
-        if (self.removeDuplicates) {
-            NSMutableArray <NSString *> *mRowTexts = [NSMutableArray arrayWithCapacity:rowTexts.count];
-            for (NSString *rowText in rowTexts) {
-                if (![mRowTexts containsObject:rowText]) {
-                    [mRowTexts addObject:rowText];
+            if (dataPart) {
+                NSString *stringPart = [[NSString alloc] initWithData:dataPart encoding:NSUTF8StringEncoding];
+                if (!stringPart && didSeekMidFile && dataPart.length > 0) {
+                    // Seeking into a multi-byte UTF-8 sequence can leave up to 3 leading continuation bytes.
+                    const uint8_t *bytes = (const uint8_t *)dataPart.bytes;
+                    NSUInteger skip = 0;
+                    while (skip < 3 && skip < dataPart.length && (bytes[skip] & 0xC0) == 0x80) {
+                        skip += 1;
+                    }
+                    if (skip > 0 && skip < dataPart.length) {
+                        NSData *trimmedData = [dataPart subdataWithRange:NSMakeRange(skip, dataPart.length - skip)];
+                        stringPart = [[NSString alloc] initWithData:trimmedData encoding:NSUTF8StringEncoding];
+                    }
+                }
+
+                if (!stringPart) {
+                    finalRows = @[[NSString stringWithFormat:NSLocalizedString(@"Cannot parse text with UTF-8 encoding: “%@”.", nil), [entryPath lastPathComponent]]];
+                } else if (stringPart.length == 0) {
+                    finalRows = @[[NSString stringWithFormat:NSLocalizedString(@"The content of text file “%@” is empty.", nil), [entryPath lastPathComponent]]];
+                } else {
+                    NSMutableArray <NSString *> *rowTexts = nil;
+
+                    if (rowSeparator) {
+                        rowTexts = [[stringPart componentsSeparatedByString:rowSeparator] mutableCopy];
+                    } else {
+                        rowTexts = [[stringPart componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]] mutableCopy];
+                    }
+
+                    if (rowPrefixRegex) {
+                        NSMutableArray <NSString *> *mRowTexts = [NSMutableArray arrayWithCapacity:rowTexts.count];
+                        NSMutableString *mRow = nil;
+                        NSCharacterSet *trimSet = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+                        for (NSString *row in rowTexts) {
+                            if (![rowPrefixRegex firstMatchInString:row
+                                                            options:NSMatchingAnchored
+                                                              range:NSMakeRange(0, row.length)]) {
+                                if (mRow) {
+                                    [mRow appendString:rowSeparator ?: @"\n"];
+                                    [mRow appendString:row];
+                                } else {
+                                    NSString *trimmed = [row stringByTrimmingCharactersInSet:trimSet];
+                                    if (preserveEmptyLines || trimmed.length > 0) {
+                                        [mRowTexts addObject:trimmed];
+                                    }
+                                }
+                            } else {
+                                if (mRow) {
+                                    [mRowTexts addObject:[mRow stringByTrimmingCharactersInSet:trimSet]];
+                                }
+                                mRow = [row mutableCopy];
+                            }
+                        }
+                        if (mRow) {
+                            [mRowTexts addObject:[mRow stringByTrimmingCharactersInSet:trimSet]];
+                        }
+                        rowTexts = mRowTexts;
+                    }
+
+                    if (!preserveEmptyLines) {
+                        [rowTexts removeObject:@""];
+                    }
+
+                    if (removeDuplicates) {
+                        NSMutableSet <NSString *> *seenRows = [NSMutableSet setWithCapacity:rowTexts.count];
+                        NSMutableArray <NSString *> *mRowTexts = [NSMutableArray arrayWithCapacity:rowTexts.count];
+                        for (NSString *rowText in rowTexts) {
+                            if (![seenRows containsObject:rowText]) {
+                                [seenRows addObject:rowText];
+                                [mRowTexts addObject:rowText];
+                            }
+                        }
+                        rowTexts = mRowTexts;
+                    }
+
+                    if (reversed) {
+                        rowTexts = [[[rowTexts reverseObjectEnumerator] allObjects] mutableCopy];
+                    }
+
+                    if (maximumNumberOfRows > 0 && maximumNumberOfRows < rowTexts.count) {
+                        finalRows = [rowTexts subarrayWithRange:NSMakeRange(0, maximumNumberOfRows)];
+                        notLoadedCount = rowTexts.count - maximumNumberOfRows;
+                    } else {
+                        finalRows = rowTexts;
+                        notLoadedCount = 0;
+                    }
                 }
             }
-            rowTexts = mRowTexts;
         }
 
-        if (self.reversed) {
-            rowTexts = [[[rowTexts reverseObjectEnumerator] allObjects] mutableCopy];
-        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf || strongSelf.loadGeneration != generation) {
+                return;
+            }
 
-        if (self.maximumNumberOfRows > 0 && self.maximumNumberOfRows < rowTexts.count) {
-            self.textRows = [rowTexts subarrayWithRange:NSMakeRange(0, self.maximumNumberOfRows)];
-            self.numberOfTextRowsNotLoaded = rowTexts.count - self.maximumNumberOfRows;
-        } else {
-            self.textRows = rowTexts;
-            self.numberOfTextRowsNotLoaded = 0;
-        }
+            strongSelf.textRows = finalRows;
+            strongSelf.numberOfTextRowsNotLoaded = notLoadedCount;
 
-        [self.tableView reloadData];
+            if (strongSelf.searchController.isActive) {
+                [strongSelf applySearchFilterWithText:strongSelf.searchController.searchBar.text];
+            } else {
+                strongSelf.filteredTextRows = finalRows;
+            }
+
+            [strongSelf.tableView reloadData];
+
+            if ([strongSelf.refreshControl isRefreshing]) {
+                [strongSelf.refreshControl endRefreshing];
+            }
+
+            if (autoReload) {
+                [strongSelf resetAutoReload];
+            }
+        });
+    });
+}
+
+- (void)applySearchFilterWithText:(NSString *)text {
+    if (text.length == 0) {
+        self.filteredTextRows = self.textRows ?: @[];
+        return;
     }
-    if (self.autoReload) {
-        [self resetAutoReload];
+    NSPredicate *predicate = [NSPredicate predicateWithFormat:@"SELF CONTAINS[cd] %@", text];
+    if (predicate) {
+        self.filteredTextRows = [self.textRows filteredArrayUsingPredicate:predicate];
+    } else {
+        self.filteredTextRows = self.textRows ?: @[];
     }
 }
 
@@ -237,6 +327,9 @@
     __weak typeof(self) weakSelf = self;
     dispatch_block_t eventHandler = ^{
         __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) {
+            return;
+        }
         uintptr_t pendingData = dispatch_source_get_data(eventSource);
         if ((pendingData & DISPATCH_VNODE_DELETE) || (pendingData & DISPATCH_VNODE_RENAME)) {
             dispatch_source_cancel(eventSource);
@@ -349,7 +442,7 @@
         };
 
         NSMutableAttributedString *mRowText = [[NSMutableAttributedString alloc] initWithString:rowText attributes:rowAttrs];
-        if (searchContent) {
+        if (searchContent.length > 0) {
             NSRange searchRange = [rowText rangeOfString:searchContent options:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch range:NSMakeRange(0, rowText.length)];
             if (searchRange.location != NSNotFound) {
                 [mRowText addAttributes:@{
@@ -430,11 +523,7 @@
 #pragma mark - UISearchResultsUpdating
 
 - (void)updateSearchResultsForSearchController:(UISearchController *)searchController {
-    NSString *text = self.searchController.searchBar.text;
-    NSPredicate *predicate = [NSPredicate predicateWithFormat:@"SELF CONTAINS[cd] %@", text];
-    if (predicate) {
-        self.filteredTextRows = [self.textRows filteredArrayUsingPredicate:predicate];
-    }
+    [self applySearchFilterWithText:self.searchController.searchBar.text];
     [self.tableView reloadData];
 }
 
@@ -464,6 +553,10 @@
 #pragma mark -
 
 - (void)dealloc {
+    if (_autoReloadSource) {
+        dispatch_source_cancel(_autoReloadSource);
+        _autoReloadSource = nil;
+    }
 #if DEBUG
     NSLog(@"-[%@ dealloc]", [self class]);
 #endif

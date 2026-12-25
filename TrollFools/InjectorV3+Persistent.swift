@@ -9,14 +9,19 @@ import Foundation
 
 extension InjectorV3 {
     func persist(_ assetURLs: [URL]) throws {
-        for filteredURL in filteredURLs(assetURLs) {
+        let urls = filteredURLs(assetURLs)
+        guard !urls.isEmpty else {
+            return
+        }
+        ensurePersistentDirectoryPermissionsIfPrivileged()
+        for filteredURL in urls {
             let destURL = persistentPlugInsDirectoryURL.appendingPathComponent(filteredURL.lastPathComponent)
             try cmdCopy(from: filteredURL, to: destURL, overwrite: true)
             try cmdChangeOwner(destURL, owner: 501, groupOwner: 501, recursively: checkIsDirectory(destURL))
         }
     }
 
-    func persistIfNecessary(_ assetURLs: [URL]) {
+    func persistIfNecessaryOrThrow(_ assetURLs: [URL]) throws {
         var urlsToPersist = [URL]()
         let fileManager = FileManager.default
         for filteredURL in filteredURLs(assetURLs) {
@@ -25,7 +30,48 @@ extension InjectorV3 {
                 urlsToPersist.append(filteredURL)
             }
         }
-        try? persist(urlsToPersist)
+        try persist(urlsToPersist)
+    }
+
+    func persistIfNecessary(_ assetURLs: [URL]) {
+        try? persistIfNecessaryOrThrow(assetURLs)
+    }
+
+    fileprivate func ensurePersistentDirectoryPermissionsIfPrivileged() {
+        guard isPrivileged else {
+            return
+        }
+        let rootURL = Self.persistentPlugInsRootURL
+        let parentURL = rootURL.deletingLastPathComponent()
+        let appDirURL = persistentPlugInsDirectoryURL
+        try? cmdChangeOwner(parentURL, owner: 501, groupOwner: 501, recursively: false)
+        try? cmdChangeOwner(rootURL, owner: 501, groupOwner: 501, recursively: false)
+        try? cmdChangeOwner(appDirURL, owner: 501, groupOwner: 501, recursively: false)
+    }
+
+    fileprivate func writePersistentMetadata(_ data: Data, to url: URL) {
+        if isPrivileged {
+            ensurePersistentDirectoryPermissionsIfPrivileged()
+            try? data.write(to: url, options: .atomic)
+            try? cmdChangeOwner(url, owner: 501, groupOwner: 501, recursively: false)
+        } else {
+            do {
+                try data.write(to: url, options: .atomic)
+            } catch {
+                // Self-heal directory ownership if an earlier privileged run created it as root.
+                try? cmdChangeOwner(Self.persistentPlugInsRootURL, owner: 501, groupOwner: 501, recursively: false)
+                try? cmdChangeOwner(persistentPlugInsDirectoryURL, owner: 501, groupOwner: 501, recursively: false)
+                try? data.write(to: url, options: .atomic)
+            }
+        }
+    }
+
+    fileprivate func removePersistentMetadata(at url: URL) {
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch {
+            try? cmdRemove(url, recursively: false)
+        }
     }
 
     func desist(_ assetURLs: [URL]) {
@@ -126,7 +172,7 @@ extension InjectorV3 {
     fileprivate func writeHostPreferences(_ preferences: [String: HostPreference]) {
         let url = persistentPlugInsDirectoryURL.appendingPathComponent(Self.hostPreferencesFileName)
         if preferences.isEmpty {
-            try? FileManager.default.removeItem(at: url)
+            removePersistentMetadata(at: url)
             return
         }
 
@@ -134,8 +180,7 @@ extension InjectorV3 {
         guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) else {
             return
         }
-        try? data.write(to: url, options: .atomic)
-        try? cmdChangeOwner(url, owner: 501, groupOwner: 501, recursively: false)
+        writePersistentMetadata(data, to: url)
     }
 
     fileprivate static func decodeHostPreferences(at url: URL) -> [String: HostPreference] {
@@ -182,7 +227,7 @@ extension InjectorV3 {
     fileprivate func writeLastUsedDates(_ dates: [String: Date]) {
         let url = persistentPlugInsDirectoryURL.appendingPathComponent(Self.lastUsedDatesFileName)
         if dates.isEmpty {
-            try? FileManager.default.removeItem(at: url)
+            removePersistentMetadata(at: url)
             return
         }
 
@@ -190,8 +235,7 @@ extension InjectorV3 {
         guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) else {
             return
         }
-        try? data.write(to: url, options: .atomic)
-        try? cmdChangeOwner(url, owner: 501, groupOwner: 501, recursively: false)
+        writePersistentMetadata(data, to: url)
     }
 
     fileprivate static func decodeLastUsedDates(at url: URL) -> [String: Date] {

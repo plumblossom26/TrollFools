@@ -1,1 +1,2 @@
 "CFBundleDisplayName" = "TrollFools";
+"NSLocalNetworkUsageDescription" = "TrollFools utilizza la rete locale per accedere ai plug-in archiviati nelle cartelle condivise SMB della rete locale.";

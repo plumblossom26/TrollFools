@@ -4,25 +4,68 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct PlugInDependencyView: View {
     let app: App
     let plugIn: InjectedPlugIn
 
     @State private var report: PlugInDependencyReport?
+    @State private var recordedTargetTitle: String?
     @State private var didStart = false
+    @State private var expandedSystemSectionIDs: Set<String> = []
+    @State private var showCopiedToast = false
+    @State private var toastHideWorkItem: DispatchWorkItem?
 
     var body: some View {
-        Group {
-            if let report {
-                reportList(report)
-            } else {
-                ProgressView()
+        ZStack(alignment: .bottom) {
+            Group {
+                if let report {
+                    reportList(report)
+                } else {
+                    VStack(spacing: 12) {
+                        ProgressView()
+                        Text(NSLocalizedString("Loading dependencies…", comment: ""))
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+
+            if showCopiedToast {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(.green)
+                    Text(NSLocalizedString("Copied", comment: ""))
+                        .font(.subheadline.weight(.medium))
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(
+                    Capsule()
+                        .fill(Color(.secondarySystemBackground))
+                        .shadow(color: Color.black.opacity(0.18), radius: 10, x: 0, y: 4)
+                )
+                .padding(.bottom, 20)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                .allowsHitTesting(false)
             }
         }
-        .navigationTitle(NSLocalizedString("View Dependencies", comment: ""))
+        .navigationTitle(plugIn.url.lastPathComponent)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    if let report {
+                        copyToPasteboard(formattedReport(report))
+                    }
+                } label: {
+                    Label(NSLocalizedString("Copy Report", comment: ""), systemImage: "doc.on.doc")
+                }
+                .disabled(report == nil)
+            }
+        }
         .onAppear(perform: loadIfNeeded)
     }
 
@@ -39,7 +82,7 @@ struct PlugInDependencyView: View {
                 infoRow(NSLocalizedString("Injection Method", comment: ""), methodTitle(report.method))
                 infoRow(
                     NSLocalizedString("Recorded Target", comment: ""),
-                    recordedTargetTitle(report.recordedPreference)
+                    recordedTargetTitle ?? NSLocalizedString("Not Recorded", comment: "")
                 )
                 if report.binaries.count == 1, let installName = report.binaries.first?.installName {
                     infoRow(NSLocalizedString("Install Name", comment: ""), installName)
@@ -56,17 +99,25 @@ struct PlugInDependencyView: View {
                         .foregroundColor(.secondary)
                 } else {
                     ForEach(report.hosts) { host in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(host.title)
-                                .font(.body)
-                            Text(hostDetail(host))
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                            Text(host.loadPath)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
+                        Button {
+                            copyToPasteboard("\(host.title)\n\(host.loadPath)")
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(host.title)
+                                    .font(.body)
+                                    .foregroundColor(.primary)
+                                Text(hostDetail(host))
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                                Text(host.loadPath)
+                                    .font(.system(.caption, design: .monospaced))
+                                    .foregroundColor(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 2)
+                            .contentShape(Rectangle())
                         }
-                        .padding(.vertical, 2)
+                        .buttonStyle(PlainButtonStyle())
                     }
                 }
             } header: {
@@ -74,13 +125,20 @@ struct PlugInDependencyView: View {
             }
 
             if report.binaries.count <= 1 {
+                let libraries = report.binaries.first?.libraries ?? []
                 librarySection(
-                    title: NSLocalizedString("Linked Libraries", comment: ""),
-                    libraries: report.binaries.first?.libraries ?? []
+                    sectionID: "__single__",
+                    title: String(format: NSLocalizedString("Linked Libraries (%d)", comment: ""), libraries.count),
+                    libraries: libraries
                 )
             } else {
                 ForEach(report.binaries) { binary in
-                    librarySection(title: binary.title, libraries: binary.libraries, installName: binary.installName)
+                    librarySection(
+                        sectionID: binary.id,
+                        title: "\(binary.title) (\(binary.libraries.count))",
+                        libraries: binary.libraries,
+                        installName: binary.installName
+                    )
                 }
             }
         }
@@ -89,27 +147,62 @@ struct PlugInDependencyView: View {
 
     @ViewBuilder
     private func librarySection(
+        sectionID: String,
         title: String,
         libraries: [PlugInDependencyReport.Library],
         installName: String? = nil
     ) -> some View {
+        let appLibraries = libraries.filter { !Self.isSystemLibrary($0.path) }
+        let systemLibraries = libraries.filter { Self.isSystemLibrary($0.path) }
+        let isSystemExpanded = expandedSystemSectionIDs.contains(sectionID)
+
         Section {
             if libraries.isEmpty {
                 Text(NSLocalizedString("No linked libraries.", comment: ""))
                     .font(.subheadline)
                     .foregroundColor(.secondary)
             } else {
-                ForEach(libraries) { library in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(library.path)
-                            .font(.body)
-                        if library.kind != .required {
-                            Text(library.kind.localizedTitle)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
+                if appLibraries.isEmpty && !isSystemExpanded {
+                    Text(NSLocalizedString("No app or plug-in libraries.", comment: ""))
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                } else {
+                    ForEach(appLibraries) { library in
+                        libraryRow(library, isSystem: false)
+                    }
+                }
+
+                if !systemLibraries.isEmpty {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            if isSystemExpanded {
+                                expandedSystemSectionIDs.remove(sectionID)
+                            } else {
+                                expandedSystemSectionIDs.insert(sectionID)
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Text(
+                                isSystemExpanded
+                                    ? String(format: NSLocalizedString("Hide System Libraries (%d)", comment: ""), systemLibraries.count)
+                                    : String(format: NSLocalizedString("Show System Libraries (%d)", comment: ""), systemLibraries.count)
+                            )
+                            .font(.subheadline)
+                            Spacer()
+                            Image(systemName: isSystemExpanded ? "chevron.up" : "chevron.down")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .foregroundColor(.accentColor)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PlainButtonStyle())
+
+                    if isSystemExpanded {
+                        ForEach(systemLibraries) { library in
+                            libraryRow(library, isSystem: true)
                         }
                     }
-                    .padding(.vertical, 2)
                 }
             }
         } header: {
@@ -121,22 +214,44 @@ struct PlugInDependencyView: View {
         }
     }
 
-    private func recordedTargetTitle(_ preference: InjectorV3.HostPreference?) -> String {
-        guard let preference else {
-            return NSLocalizedString("Not Recorded", comment: "")
+    private func libraryRow(_ library: PlugInDependencyReport.Library, isSystem: Bool) -> some View {
+        Button {
+            copyToPasteboard(library.path)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(library.path)
+                    .font(.system(.callout, design: .monospaced))
+                    .foregroundColor(isSystem ? .secondary : .primary)
+                if library.kind != .required {
+                    Text(library.kind.localizedTitle)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
         }
-        return preference.displayName(in: app.url)
+        .buttonStyle(PlainButtonStyle())
     }
 
     private func infoRow(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.subheadline)
-                .foregroundColor(.secondary)
-            selectableText(value)
-                .font(.body)
+        Button {
+            copyToPasteboard(value)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                selectableText(value)
+                    .font(.body)
+                    .foregroundColor(.primary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
         }
-        .padding(.vertical, 2)
+        .buttonStyle(PlainButtonStyle())
     }
 
     @ViewBuilder
@@ -180,7 +295,8 @@ struct PlugInDependencyView: View {
         case .bundle:
             return NSLocalizedString("Plug-In Bundle", comment: "")
         case .other:
-            return plugIn.url.pathExtension
+            let ext = plugIn.url.pathExtension
+            return ext.isEmpty ? NSLocalizedString("Unknown", comment: "") : ext
         }
     }
 
@@ -213,6 +329,64 @@ struct PlugInDependencyView: View {
         return source + " · " + host.kind.localizedTitle
     }
 
+    private static func isSystemLibrary(_ path: String) -> Bool {
+        path.hasPrefix("/System/") || path.hasPrefix("/usr/lib/")
+    }
+
+    private func formattedReport(_ report: PlugInDependencyReport) -> String {
+        var lines = [String]()
+        lines.append("Plug-In: \(plugIn.url.lastPathComponent)")
+        lines.append("App: \(app.name) (\(app.bid))")
+        lines.append("Type: \(typeTitle(report.kind))")
+        lines.append("Status: \(report.isEnabled ? "Enabled" : "Disabled")")
+        lines.append("Method: \(methodTitle(report.method))")
+        lines.append("Recorded Target: \(recordedTargetTitle ?? NSLocalizedString("Not Recorded", comment: ""))")
+        if report.binaries.count == 1, let installName = report.binaries.first?.installName {
+            lines.append("Install Name: \(installName)")
+        }
+        lines.append("Path: \(report.path)")
+
+        lines.append("")
+        lines.append("Loaded By (\(report.hosts.count)):")
+        if report.hosts.isEmpty {
+            lines.append("  \(emptyHostMessage(report))")
+        } else {
+            for host in report.hosts {
+                lines.append("  - \(host.title) [\(hostDetail(host))] -> \(host.loadPath)")
+            }
+        }
+
+        for binary in report.binaries {
+            lines.append("")
+            lines.append("Binary: \(binary.title) (\(binary.libraries.count) libraries)")
+            if let installName = binary.installName {
+                lines.append("  Install Name: \(installName)")
+            }
+            for library in binary.libraries {
+                let suffix = library.kind == .required ? "" : " [\(library.kind.localizedTitle)]"
+                lines.append("  - \(library.path)\(suffix)")
+            }
+        }
+
+        return lines.joined(separator: "\n")
+    }
+
+    private func copyToPasteboard(_ text: String) {
+        UIPasteboard.general.string = text
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        withAnimation(.easeOut(duration: 0.18)) {
+            showCopiedToast = true
+        }
+        toastHideWorkItem?.cancel()
+        let workItem = DispatchWorkItem {
+            withAnimation(.easeOut(duration: 0.25)) {
+                showCopiedToast = false
+            }
+        }
+        toastHideWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4, execute: workItem)
+    }
+
     private func loadIfNeeded() {
         guard !didStart else {
             return
@@ -224,7 +398,10 @@ struct PlugInDependencyView: View {
         let plugIn = plugIn
         DispatchQueue.global(qos: .userInitiated).async {
             let built = InjectorV3.plugInDependencyReport(bundleURL: bundleURL, bid: bid, plugIn: plugIn)
+            let targetTitle = built.recordedPreference?.displayName(in: bundleURL)
+                ?? NSLocalizedString("Not Recorded", comment: "")
             DispatchQueue.main.async {
+                recordedTargetTitle = targetTitle
                 report = built
             }
         }

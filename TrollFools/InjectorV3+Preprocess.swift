@@ -24,16 +24,20 @@ extension InjectorV3 {
     ) throws -> (urls: [URL], hostPreferences: [String: HostPreference]) {
         DDLogVerbose("Preprocess \(assetURLs.map { $0.path })", ddlog: logger)
 
+        let stagingRootURL = temporaryDirectoryURL
+            .appendingPathComponent("Preprocess-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: stagingRootURL, withIntermediateDirectories: true)
+
         var preparedAssetURLs = [URL]()
         var urlsToMarkAsInjected = [URL]()
         var resolvedPreferences = hostPreferences
 
-        for assetURL in assetURLs {
+        for (index, assetURL) in assetURLs.enumerated() {
             let lowerExt = assetURL.pathExtension.lowercased()
             let inheritedPreference = hostPreferences[assetURL.lastPathComponent] ?? .standard
             if lowerExt == "zip" || lowerExt == "deb" {
-                let extractedURL = temporaryDirectoryURL
-                    .appendingPathComponent("\(UUID().uuidString)_\(assetURL.lastPathComponent)")
+                let extractedURL = stagingRootURL
+                    .appendingPathComponent("\(index)_\(UUID().uuidString)_\(assetURL.lastPathComponent)")
                     .appendingPathExtension("extracted")
 
                 try FileManager.default.createDirectory(at: extractedURL, withIntermediateDirectories: true)
@@ -57,7 +61,10 @@ extension InjectorV3 {
                 preparedAssetURLs.append(contentsOf: extractedItems)
                 continue
             } else if Self.allowedPathExtensions.contains(lowerExt) {
-                let copiedURL = temporaryDirectoryURL
+                let itemStagingDir = stagingRootURL.appendingPathComponent("\(index)", isDirectory: true)
+                try FileManager.default.createDirectory(at: itemStagingDir, withIntermediateDirectories: true)
+
+                let copiedURL = itemStagingDir
                     .appendingPathComponent(assetURL.lastPathComponent)
                 try FileManager.default.copyItem(at: assetURL, to: copiedURL)
 
@@ -148,7 +155,11 @@ fileprivate extension InjectorV3 {
 
         var contentData: Data?
         for (header, data) in archiveReader {
-            if header.name == "data.tar.gz" {
+            if header.name == "data.tar" {
+                DDLogInfo("Extracting \(header.name)", ddlog: logger)
+                contentData = Data(data)
+                break
+            } else if header.name == "data.tar.gz" {
                 DDLogInfo("Extracting \(header.name)", ddlog: logger)
                 contentData = try GzipArchive.unarchive(archive: Data(data))
                 break
@@ -183,71 +194,155 @@ fileprivate extension InjectorV3 {
 
         let tarURL = targetURL.appendingPathComponent("data.tar")
         try contentData.write(to: tarURL)
+        defer {
+            try? FileManager.default.removeItem(at: tarURL)
+        }
 
         let tarHandle = try FileHandle(forReadingFrom: tarURL)
         defer {
             try? tarHandle.close()
         }
 
-        var hasAnyDylib = false
+        struct ContainerEntry {
+            let relativePath: String
+            let info: TarEntryInfo
+            let data: Data?
+        }
+
+        func normalizeTarPath(_ raw: String) -> String {
+            var path = raw
+            while path.hasPrefix("./") {
+                path.removeFirst(2)
+            }
+            while path.hasSuffix("/") {
+                path.removeLast()
+            }
+            return path
+        }
+
+        func findContainer(in normalizedPath: String) -> (prefix: String, name: String, relativePath: String, isFramework: Bool)? {
+            let components = normalizedPath.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+            if components.contains("__MACOSX") {
+                return nil
+            }
+            for (index, component) in components.enumerated() {
+                let lower = component.lowercased()
+                let isBundle = lower.hasSuffix(".bundle") && component.count > 7
+                let isFramework = lower.hasSuffix(".framework") && component.count > 10
+                guard isBundle || isFramework else {
+                    continue
+                }
+                guard !component.hasPrefix("."), component != ".." else {
+                    return nil
+                }
+                let prefix = components[0 ... index].joined(separator: "/")
+                let relativePath = (index + 1 < components.count)
+                    ? components[(index + 1)...].joined(separator: "/")
+                    : ""
+                return (prefix: prefix, name: component, relativePath: relativePath, isFramework: isFramework)
+            }
+            return nil
+        }
+
+        let targetPrefix = targetURL.standardizedFileURL.path.hasSuffix("/")
+            ? targetURL.standardizedFileURL.path
+            : targetURL.standardizedFileURL.path + "/"
+
+        var hasAnyInjectedBinary = false
         var tarReader = TarReader(fileHandle: tarHandle)
-        var processedBundles = Set<String>()
-        var bundleContents: [String: [(info: TarEntryInfo, data: Data?)]] = [:]
+        var containerPrefixByName = [String: String]()
+        var containerOrder = [String]()
+        var containerNames = [String: String]()
+        var containerContents = [String: [ContainerEntry]]()
 
         while let entry = try tarReader.read() {
-            if entry.info.type == .regular && entry.info.name.hasSuffix(".dylib") {
+            let normalizedName = normalizeTarPath(entry.info.name)
+            guard !normalizedName.isEmpty else {
+                continue
+            }
+
+            if let container = findContainer(in: normalizedName) {
+                if let existingPrefix = containerPrefixByName[container.name] {
+                    guard existingPrefix == container.prefix else {
+                        continue
+                    }
+                } else {
+                    containerPrefixByName[container.name] = container.prefix
+                    containerOrder.append(container.prefix)
+                    containerNames[container.prefix] = container.name
+                    containerContents[container.prefix] = []
+                    DDLogWarn("Found \(container.isFramework ? "framework" : "bundle") \(container.prefix) name \(container.name)", ddlog: logger)
+                }
+
+                if !container.relativePath.isEmpty {
+                    containerContents[container.prefix]?.append(ContainerEntry(
+                        relativePath: container.relativePath,
+                        info: entry.info,
+                        data: entry.data
+                    ))
+                    if container.isFramework && entry.info.type == .regular {
+                        hasAnyInjectedBinary = true
+                    }
+                }
+            } else if entry.info.type == .regular && normalizedName.lowercased().hasSuffix(".dylib") {
                 guard let entryData = entry.data else {
                     continue
                 }
 
-                let dylibName = URL(fileURLWithPath: entry.info.name, relativeTo: targetURL).lastPathComponent
-                guard !dylibName.hasPrefix(".") else {
+                let dylibName = URL(fileURLWithPath: normalizedName).lastPathComponent
+                guard !dylibName.isEmpty, !dylibName.hasPrefix("."), dylibName != ".." else {
+                    continue
+                }
+
+                let entryURL = targetURL.appendingPathComponent(dylibName)
+                guard entryURL.standardizedFileURL.path.hasPrefix(targetPrefix) else {
+                    DDLogWarn("Skipping unsafe tar entry \(entry.info.name)", ddlog: logger)
                     continue
                 }
 
                 DDLogWarn("Found dylib \(entry.info.name) name \(dylibName)", ddlog: logger)
 
-                let entryURL = targetURL.appendingPathComponent(dylibName)
                 try entryData.write(to: entryURL)
-                hasAnyDylib = true
-            } else if entry.info.type == .directory && entry.info.name.hasSuffix(".bundle") {
-                let bundleName = URL(fileURLWithPath: entry.info.name).lastPathComponent
-                guard !processedBundles.contains(bundleName) else {
-                    continue
-                }
-
-                processedBundles.insert(bundleName)
-                bundleContents[entry.info.name] = []
-
-                DDLogWarn("Found bundle \(entry.info.name) name \(bundleName)", ddlog: logger)
-            } else {
-                for (bundlePath, _) in bundleContents {
-                    if entry.info.name.starts(with: bundlePath + "/") {
-                        bundleContents[bundlePath]?.append((entry.info, entry.data))
-                    }
-                }
+                hasAnyInjectedBinary = true
             }
         }
 
-        if !hasAnyDylib {
+        if !hasAnyInjectedBinary {
             throw Error.generic(NSLocalizedString("No dylib found in the Debian package.", comment: ""))
         }
 
         let fileManager = FileManager.default
-        for (bundlePath, contents) in bundleContents {
-            let bundleName = URL(fileURLWithPath: bundlePath).lastPathComponent
-            DDLogInfo("Preparing to copy bundle \(bundlePath)", ddlog: logger)
+        for containerPrefix in containerOrder {
+            guard let containerName = containerNames[containerPrefix],
+                  let contents = containerContents[containerPrefix]
+            else {
+                continue
+            }
 
-            let destinationBundleURL = targetURL.appendingPathComponent(bundleName)
+            DDLogInfo("Preparing to copy container \(containerPrefix)", ddlog: logger)
+
+            let destinationBundleURL = targetURL.appendingPathComponent(containerName)
+            guard destinationBundleURL.standardizedFileURL.path.hasPrefix(targetPrefix) else {
+                DDLogWarn("Skipping unsafe container destination \(containerName)", ddlog: logger)
+                continue
+            }
+
             if fileManager.fileExists(atPath: destinationBundleURL.path) {
                 try fileManager.removeItem(at: destinationBundleURL)
             }
 
             try fileManager.createDirectory(at: destinationBundleURL, withIntermediateDirectories: true)
 
+            let bundlePrefix = destinationBundleURL.standardizedFileURL.path.hasSuffix("/")
+                ? destinationBundleURL.standardizedFileURL.path
+                : destinationBundleURL.standardizedFileURL.path + "/"
+
             for entry in contents {
-                let relativePath = String(entry.info.name.dropFirst(bundlePath.count + 1))
-                let destinationPath = destinationBundleURL.appendingPathComponent(relativePath)
+                let destinationPath = destinationBundleURL.appendingPathComponent(entry.relativePath)
+                guard destinationPath.standardizedFileURL.path.hasPrefix(bundlePrefix) else {
+                    DDLogWarn("Skipping unsafe tar entry outside container: \(entry.info.name)", ddlog: logger)
+                    continue
+                }
 
                 switch entry.info.type {
                 case .directory:
@@ -264,7 +359,7 @@ fileprivate extension InjectorV3 {
                 }
             }
 
-            DDLogInfo("Successfully copied bundle \(bundleName)", ddlog: logger)
+            DDLogInfo("Successfully copied container \(containerName)", ddlog: logger)
         }
     }
 }

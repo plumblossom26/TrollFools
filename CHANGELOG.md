@@ -1,5 +1,43 @@
 # Changelog
 
+## 4.4.2 Build 262 (2026-12-25)
+
+### 新增
+
+- **独立包名与新图标**：改用独立包名（`com.rexin.TrollFools`）与 URL Scheme（`trollfools-rexin`）支持与官方版共存，更换微信绿白主题图标并新增暗夜图标（支持跟随系统或手动切换）。
+- **首页快捷操作**：应用行右侧边缘左滑可快速星标或打开应用，长按支持单应用便捷注入。
+- **便捷注入增强**：规则编辑新增目录实时预览、扫描取消与一键选目录，历史日志重启不丢失。
+
+### 优化
+
+- **界面与手势**：重构应用操作页布局，字母索引移至右侧并柔和配色，全屏切栏增加右侧边缘保护区，提示条移至底部不遮挡导航栏。
+- **流畅度与多语言**：应用列表、图标、插件开关与批量操作全面异步化，补全中/英/意/越多语言词条。
+
+### 修复
+
+- 修复替换非 `.deb` 插件崩溃、插件开关状态错乱、注入失败回滚误删与原插件丢失、自定义宿主无法推出等稳定性问题。
+
+------
+
+## 4.4.2 Build 262 (2026-12-25) [EN]
+
+### Added
+
+- **Coexistence & New Icons**: Switched to an independent bundle ID (`com.rexin.TrollFools`) and URL scheme (`trollfools-rexin`) to coexist with upstream, paired with new WeChat-green light/dark icons (auto or manual switch).
+- **Home Quick Actions**: Swipe left from the right edge of an app row to Star or Open App; long-press for per-app Quick Inject.
+- **Quick Inject Improvements**: Live folder preview, scan cancellation, 1-tap folder picker, and persistent history logs.
+
+### Improved
+
+- **UI & Gestures**: Redesigned the app action screen, moved the side index to the trailing edge in a neutral tone, added a right-edge protection zone for scope swipes, and anchored banners at the bottom.
+- **Performance & Localization**: Moved list refresh, icon loading, plug-in toggles, and batch operations off the main thread; completed `en`, `zh-Hans`, `it`, and `vi` strings.
+
+### Fixed
+
+- Fixed non-`.deb` replacement crashes, plug-in toggle desync, broken injection rollback, custom-host ejection, and other stability issues.
+
+------
+
 ## 4.4.2 Build 261 (2026-12-15)
 
 ### 新增

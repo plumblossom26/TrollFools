@@ -37,23 +37,30 @@ extension InjectorV3 {
     // MARK: - Shared Methods
 
     func frameworkMachOsInBundle(_ target: URL) throws -> OrderedSet<URL> {
-        precondition(checkIsBundle(target), "Not a bundle: \(target.path)")
+        guard checkIsBundle(target) else {
+            throw Error.generic(String(format: NSLocalizedString("Not a valid bundle: %@", comment: ""), target.path))
+        }
 
-        let executableURL = try locateExecutableInBundle(target)
-        precondition(isMachO(executableURL), "Not a Mach-O: \(executableURL.path)")
+        let executableURL = try locateExecutableInBundle(target).resolvingSymlinksInPath().standardizedFileURL
+        guard isMachO(executableURL) else {
+            throw Error.generic(String(format: NSLocalizedString("Failed to locate main executable: %@", comment: ""), executableURL.path))
+        }
 
         let frameworksURL = target.appendingPathComponent("Frameworks")
         let frameworksExist = FileManager.default.fileExists(atPath: frameworksURL.path)
 
         DDLogInfo("Scanning Mach-Os in \(target.lastPathComponent), Frameworks exists: \(frameworksExist)", ddlog: logger)
 
-        let linkedDylibs = try linkedDylibsRecursivelyOfMachO(executableURL)
+        let linkedDylibs = OrderedSet(
+            try linkedDylibsRecursivelyOfMachO(executableURL)
+                .map { $0.resolvingSymlinksInPath().standardizedFileURL }
+        )
         DDLogInfo("Linked dylibs (\(linkedDylibs.count)): \(linkedDylibs.map { $0.lastPathComponent })", ddlog: logger)
 
         var enumeratedMachOs = OrderedSet<URL>()
         if let enumerator = FileManager.default.enumerator(
             at: frameworksURL,
-            includingPropertiesForKeys: [.fileSizeKey],
+            includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey, .isDirectoryKey],
             options: [.skipsHiddenFiles]
         ) {
             for case let itemURL as URL in enumerator {
@@ -67,15 +74,51 @@ extension InjectorV3 {
                     continue
                 }
 
+                let resourceValues = try? itemURL.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey])
+                let isDirectory = resourceValues?.isDirectory ?? false
+                let isRegularFile = resourceValues?.isRegularFile ?? false
                 let itemExt = itemURL.pathExtension.lowercased()
-                if enumerator.level == 2 && (itemExt.isEmpty || itemExt == "dylib") && isMachO(itemURL) {
-                    enumeratedMachOs.append(itemURL)
+
+                if enumerator.level == 1 && isDirectory && itemExt == "framework" {
+                    if let fwExecURL = try? locateExecutableInBundle(itemURL) {
+                        let canonicalExecURL = fwExecURL.resolvingSymlinksInPath().standardizedFileURL
+                        if isMachO(canonicalExecURL) {
+                            enumeratedMachOs.append(canonicalExecURL)
+                        }
+                    } else {
+                        let fallbackURL = itemURL
+                            .appendingPathComponent(itemURL.deletingPathExtension().lastPathComponent)
+                            .resolvingSymlinksInPath()
+                            .standardizedFileURL
+                        if isMachO(fallbackURL) {
+                            enumeratedMachOs.append(fallbackURL)
+                        }
+                    }
+                    continue
+                }
+
+                if enumerator.level == 2 && isDirectory {
+                    enumerator.skipDescendants()
+                    continue
+                }
+
+                guard isRegularFile else {
+                    continue
+                }
+
+                let canonicalItemURL = itemURL.resolvingSymlinksInPath().standardizedFileURL
+                if enumeratedMachOs.contains(canonicalItemURL) {
+                    continue
+                }
+
+                if enumerator.level == 2 && (itemExt.isEmpty || itemExt == "dylib") && isMachO(canonicalItemURL) {
+                    enumeratedMachOs.append(canonicalItemURL)
                     continue
                 }
 
                 // Scan bare dylibs at level 1 (directly in Frameworks/)
-                if enumerator.level == 1 && itemExt == "dylib" && isMachO(itemURL) {
-                    enumeratedMachOs.append(itemURL)
+                if enumerator.level == 1 && itemExt == "dylib" && isMachO(canonicalItemURL) {
+                    enumeratedMachOs.append(canonicalItemURL)
                     continue
                 }
             }
@@ -148,14 +191,14 @@ extension InjectorV3 {
         case .lexicographic:
             machOs.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         case .fast:
-            try machOs
+            machOs
                 .sorted { url1, url2 in
-                    let size1 = (try url1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-                    let size2 = (try url2.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-                    return if size1 == size2 {
-                        url1.lastPathComponent.localizedStandardCompare(url2.lastPathComponent) == .orderedAscending
+                    let size1 = (try? url1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                    let size2 = (try? url2.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                    if size1 == size2 {
+                        return url1.lastPathComponent.localizedStandardCompare(url2.lastPathComponent) == .orderedAscending
                     } else {
-                        size1 < size2
+                        return size1 < size2
                     }
                 }
         case .preorder:
@@ -183,7 +226,9 @@ extension InjectorV3 {
     }
 
     fileprivate func injectedBundleURLsInBundle(_ target: URL) -> [URL] {
-        precondition(checkIsBundle(target), "Not a bundle: \(target.path)")
+        guard checkIsBundle(target) else {
+            return []
+        }
 
         guard let bundleContentURLs = try? FileManager.default.contentsOfDirectory(at: target, includingPropertiesForKeys: [.isDirectoryKey]) else {
             return []
@@ -206,7 +251,9 @@ extension InjectorV3 {
     }
 
     fileprivate func injectedDylibAndFrameworkURLsInBundle(_ target: URL) -> [URL] {
-        precondition(checkIsBundle(target), "Not a bundle: \(target.path)")
+        guard checkIsBundle(target) else {
+            return []
+        }
 
         let frameworksURL = target.appendingPathComponent("Frameworks")
         guard let frameworksContentURLs = try? FileManager.default.contentsOfDirectory(at: frameworksURL, includingPropertiesForKeys: nil) else {
@@ -238,15 +285,16 @@ extension InjectorV3 {
     }
 
     func markBundlesAsInjected(_ bundleURLs: [URL], privileged: Bool) throws {
-        let filteredURLs = bundleURLs.filter { checkIsBundle($0) }
-        precondition(filteredURLs.count == bundleURLs.count, "Not all urls are bundles")
+        if let invalidURL = bundleURLs.first(where: { !checkIsBundle($0) }) {
+            throw Error.generic(String(format: NSLocalizedString("Not a valid bundle: %@", comment: ""), invalidURL.path))
+        }
 
         if privileged {
             let markerURL = temporaryDirectoryURL.appendingPathComponent(Self.injectedMarkerName)
             try Data().write(to: markerURL, options: .atomic)
             try cmdChangeOwnerToInstalld(markerURL, recursively: false)
 
-            try filteredURLs.forEach {
+            try bundleURLs.forEach {
                 try cmdCopy(
                     from: markerURL,
                     to: $0.appendingPathComponent(Self.injectedMarkerName),
@@ -255,14 +303,16 @@ extension InjectorV3 {
                 )
             }
         } else {
-            try filteredURLs.forEach {
+            try bundleURLs.forEach {
                 try Data().write(to: $0.appendingPathComponent(Self.injectedMarkerName), options: .atomic)
             }
         }
     }
 
     func identifierOfBundle(_ target: URL) throws -> String {
-        precondition(checkIsBundle(target), "Not a bundle: \(target.path)")
+        guard checkIsBundle(target) else {
+            throw Error.generic(String(format: NSLocalizedString("Not a valid bundle: %@", comment: ""), target.path))
+        }
 
         if let bundleIdentifier = Bundle(url: target)?.bundleIdentifier {
             return bundleIdentifier
@@ -284,20 +334,21 @@ extension InjectorV3 {
     }
 
     func locateFrameworksDirectoryInBundle(_ target: URL) throws -> URL {
-        precondition(checkIsBundle(target), "Not a bundle: \(target.path)")
-
-        let frameworksDirectoryURL = target.appendingPathComponent("Frameworks")
-        if !FileManager.default.fileExists(atPath: frameworksDirectoryURL.path) {
-            try? cmdMakeDirectory(at: frameworksDirectoryURL)
+        guard checkIsBundle(target) else {
+            throw Error.generic(String(format: NSLocalizedString("Not a valid bundle: %@", comment: ""), target.path))
         }
 
-        return frameworksDirectoryURL
+        return target.appendingPathComponent("Frameworks")
     }
 
     func locateExecutableInBundle(_ target: URL) throws -> URL {
-        precondition(checkIsBundle(target), "Not a bundle: \(target.path)")
+        guard checkIsBundle(target) else {
+            throw Error.generic(String(format: NSLocalizedString("Not a valid bundle: %@", comment: ""), target.path))
+        }
 
-        if let executableURL = Bundle(url: target)?.executableURL {
+        if let executableURL = Bundle(url: target)?.executableURL,
+           FileManager.default.fileExists(atPath: executableURL.path)
+        {
             return executableURL
         }
 
@@ -309,7 +360,7 @@ extension InjectorV3 {
             throw Error.generic(String(format: NSLocalizedString("Failed to parse: %@", comment: ""), infoPlistURL.path))
         }
 
-        guard let executableName = infoPlist["CFBundleExecutable"] as? String else {
+        guard let executableName = infoPlist["CFBundleExecutable"] as? String, !executableName.isEmpty else {
             throw Error.generic(String(format: NSLocalizedString("Failed to find entry CFBundleExecutable in: %@", comment: ""), infoPlistURL.path))
         }
 

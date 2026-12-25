@@ -28,13 +28,13 @@ extension InjectorV3 {
     }
 
     func eject(_ assetURLs: [URL], shouldDesist: Bool) throws {
-        precondition(!assetURLs.isEmpty, "No asset to eject.")
+        guard !assetURLs.isEmpty else {
+            return
+        }
         terminateApp()
 
-        if shouldDesist {
-            desist(assetURLs)
-        } else {
-            persistIfNecessary(assetURLs)
+        if !shouldDesist {
+            try persistIfNecessaryOrThrow(assetURLs)
         }
 
         try ejectBundles(assetURLs
@@ -43,7 +43,9 @@ extension InjectorV3 {
         try ejectDylibsAndFrameworks(assetURLs
             .filter { $0.pathExtension.lowercased() == "dylib" || $0.pathExtension.lowercased() == "framework" })
 
-        if !shouldDesist {
+        if shouldDesist {
+            desist(assetURLs)
+        } else {
             recordLastUsedDates(for: assetURLs)
         }
     }
@@ -69,43 +71,117 @@ extension InjectorV3 {
             return
         }
 
-        let targetURLs = try collectModifiedMachOs()
+        let targetURLs = collectModifiedMachOs()
         guard !targetURLs.isEmpty else {
-            DDLogError("Unable to find any modified Mach-Os", ddlog: logger)
-            throw Error.generic(NSLocalizedString("No eligible framework found.", comment: ""))
+            DDLogError("Unable to find any modified Mach-Os with backup", ddlog: logger)
+            throw Error.generic(NSLocalizedString("Unable to find any modified framework backup to restore.", comment: ""))
         }
 
         DDLogInfo("Modified Mach-Os \(targetURLs.map { $0.path })", ddlog: logger)
 
-        for assetURL in assetURLs {
-            try targetURLs.forEach {
-                try removeLoadCommandOfAsset(assetURL, from: $0)
+        let loadCommandNames = try assetURLs.map { try loadCommandNameOfAsset($0) }
+        let removingSet = Set(loadCommandNames)
+
+        for target in targetURLs {
+            let backupURL = Self.alternateURL(for: target)
+            if let currentDylibs = try? loadedDylibsOfMachO(target),
+               let originalDylibs = try? loadedDylibsOfMachO(backupURL)
+            {
+                let injectedOnHost = Set(currentDylibs).subtracting(originalDylibs)
+                let remainingInjected = injectedOnHost.subtracting(removingSet)
+
+                if remainingInjected.isEmpty {
+                    DDLogInfo("All injected load commands removed from \(target.lastPathComponent); restoring backup directly", ddlog: logger)
+                    try restoreAlternate(target)
+                    continue
+                }
+
+                let namesToRemove = loadCommandNames.filter { currentDylibs.contains($0) }
+                guard !namesToRemove.isEmpty else {
+                    continue
+                }
+
+                for name in namesToRemove {
+                    try cmdRemoveLoadCommandDylib(target, name: name)
+                }
+                try cmdCoreTrustBypass(target, teamID: teamID)
+                try cmdChangeOwnerToInstalld(target)
+            } else {
+                for name in loadCommandNames {
+                    try cmdRemoveLoadCommandDylib(target, name: name)
+                }
+                try cmdCoreTrustBypass(target, teamID: teamID)
+                try cmdChangeOwnerToInstalld(target)
             }
+        }
+
+        for assetURL in assetURLs {
             try? cmdRemove(assetURL, recursively: checkIsDirectory(assetURL))
         }
 
-        try targetURLs.forEach {
-            try cmdCoreTrustBypass($0, teamID: teamID)
-            try cmdChangeOwnerToInstalld($0)
-        }
-
-        if !hasInjectedAsset {
-            try targetURLs.forEach { try restoreAlternate($0) }
-
-            let substrateFwkURL = bundleURL.appendingPathComponent("Frameworks/\(Self.substrateFwkName)", isDirectory: true)
+        let hasRemainingModifiedHosts = targetURLs.contains { hasAlternate($0) }
+        if !hasRemainingModifiedHosts {
+            let substrateFwkURL = frameworksDirectoryURL.appendingPathComponent(Self.substrateFwkName, isDirectory: true)
             try? cmdRemove(substrateFwkURL, recursively: true)
         }
     }
 
-    fileprivate func collectModifiedMachOs() throws -> [URL] {
-        try frameworkMachOsInBundle(bundleURL)
-            .filter { hasAlternate($0) }.elements
-    }
+    fileprivate func collectModifiedMachOs() -> [URL] {
+        var result = [URL]()
+        var seen = Set<String>()
+        let fileManager = FileManager.default
+        let suffix = ".\(Self.alternateSuffix)"
 
-    // MARK: - Load Commands
+        func appendIfExists(_ targetURL: URL) {
+            let canonical = targetURL.resolvingSymlinksInPath().standardizedFileURL
+            let resolvedTarget = hasAlternate(canonical) ? canonical : targetURL.standardizedFileURL
+            guard fileManager.fileExists(atPath: resolvedTarget.path),
+                  hasAlternate(resolvedTarget),
+                  seen.insert(resolvedTarget.resolvingSymlinksInPath().standardizedFileURL.path).inserted
+            else {
+                return
+            }
+            result.append(resolvedTarget)
+        }
 
-    fileprivate func removeLoadCommandOfAsset(_ assetURL: URL, from target: URL) throws {
-        let name = try loadCommandNameOfAsset(assetURL)
-        try cmdRemoveLoadCommandDylib(target, name: name)
+        appendIfExists(executableURL)
+
+        if let enumerator = fileManager.enumerator(
+            at: frameworksDirectoryURL,
+            includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) {
+            for case let itemURL as URL in enumerator {
+                if enumerator.level > 4 {
+                    enumerator.skipDescendants()
+                    continue
+                }
+
+                let values = try? itemURL.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey])
+                if enumerator.level == 2 && values?.isDirectory == true && itemURL.lastPathComponent != "Versions" {
+                    enumerator.skipDescendants()
+                    continue
+                }
+
+                guard values?.isRegularFile == true else {
+                    continue
+                }
+
+                let fileName = itemURL.lastPathComponent
+                guard fileName.hasSuffix(suffix) else {
+                    continue
+                }
+
+                let baseName = String(fileName.dropLast(suffix.count))
+                guard !baseName.isEmpty else {
+                    continue
+                }
+
+                let baseURL = itemURL.deletingLastPathComponent().appendingPathComponent(baseName)
+                appendIfExists(baseURL)
+            }
+        }
+
+        return result
     }
 }

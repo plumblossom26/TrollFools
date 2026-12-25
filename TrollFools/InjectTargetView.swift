@@ -26,57 +26,88 @@ struct InjectEntryView: View {
 }
 
 struct InjectTargetView: View {
+    private struct DependencyHost: Identifiable, Hashable {
+        let name: String
+        let isEncrypted: Bool
+        var id: String { name }
+    }
+
+    private static let mixedSelectionTag = "__trollfools_mixed__"
+
+    @EnvironmentObject var appList: AppListModel
+
     let app: App
     let urlList: [URL]
 
+    @State private var dependencyHosts: [DependencyHost] = []
     @State private var pluginURLs: [URL] = []
     @State private var hostPreferences: [String: InjectorV3.HostPreference] = [:]
-    @State private var isPreparing = false
+    @State private var isPreparing = true
     @State private var didPrepare = false
-    @State private var prepareError: String?
+    @State private var prepareError: Error?
     @State private var isInjecting = false
+    @State private var showEncryptedHosts = false
 
-    private let dependencyHosts: [String]
-    private let showsProtobufLite3: Bool
-    private let showsProHost: Bool
+    @StateObject private var viewControllerHost = ViewControllerHost()
 
     init(_ app: App, urlList: [URL]) {
         self.app = app
         self.urlList = urlList
-        let hosts = InjectorV3.availableDependencyHostNames(in: app.url)
-        dependencyHosts = hosts
-        let hasLite3 = hosts.contains("ProtobufLite3.framework")
-        let hasLite = hosts.contains("ProtobufLite.framework")
-        showsProtobufLite3 = hasLite3
-        showsProHost = hasLite3 || hasLite
+    }
 
-        let needsExpansion = urlList.contains { url in
-            let ext = url.pathExtension.lowercased()
-            return ext == "deb" || ext == "zip"
-        }
-        if needsExpansion {
-            _isPreparing = State(initialValue: true)
-            _didPrepare = State(initialValue: false)
+    @ViewBuilder
+    var body: some View {
+        if appList.isSelectorMode {
+            mainContent
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        Button(NSLocalizedString("Cancel", comment: "")) {
+                            viewControllerHost.viewController?.navigationController?
+                                .dismiss(animated: true)
+                        }
+                    }
+                }
         } else {
-            let preferences = Self.preferences(for: urlList, bid: app.bid, hosts: hosts, showsProHost: hasLite3 || hasLite)
-            _pluginURLs = State(initialValue: urlList)
-            _hostPreferences = State(initialValue: preferences)
-            _isPreparing = State(initialValue: false)
-            _didPrepare = State(initialValue: true)
-            _isInjecting = State(initialValue: Self.shouldSkipPrompt(urls: urlList, bid: app.bid))
+            mainContent
         }
     }
 
-    var body: some View {
-        if isInjecting {
-            InjectView(app, urlList: pluginURLs, sourceURLs: urlList, hostPreferences: hostPreferences)
-        } else if let prepareError {
-            failureContent(prepareError)
-        } else if isPreparing {
-            preparingContent
-        } else {
-            pickerContent
+    private var mainContent: some View {
+        Group {
+            if let prepareError {
+                FailureView(
+                    title: NSLocalizedString("Error", comment: ""),
+                    error: prepareError,
+                    onRetry: {
+                        didPrepare = false
+                        prepareIfNeeded()
+                    }
+                )
+            } else if isPreparing {
+                preparingContent
+            } else {
+                pickerContent
+            }
         }
+        .navigationTitle(NSLocalizedString("Inject Into", comment: ""))
+        .navigationBarTitleDisplayMode(.inline)
+        .onViewWillAppear { viewController in
+            viewControllerHost.viewController = viewController
+        }
+        .onAppear(perform: prepareIfNeeded)
+        .background(
+            NavigationLink(isActive: $isInjecting) {
+                if isInjecting {
+                    InjectView(
+                        app,
+                        urlList: pluginURLs,
+                        hostPreferences: hostPreferences
+                    )
+                }
+            } label: {
+                EmptyView()
+            }
+        )
     }
 
     private var preparingContent: some View {
@@ -86,13 +117,22 @@ struct InjectTargetView: View {
                 .foregroundColor(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle(NSLocalizedString("Inject Into", comment: ""))
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear(perform: prepareIfNeeded)
     }
 
     private var pickerContent: some View {
         Form {
+            if selectablePlugInURLs.count > 1 {
+                Section {
+                    Picker(NSLocalizedString("Apply to All", comment: ""), selection: applyAllBinding) {
+                        if currentUniformSelection == nil {
+                            Text(NSLocalizedString("Mixed", comment: ""))
+                                .tag(Self.mixedSelectionTag)
+                        }
+                        hostOptionLabels
+                    }
+                }
+            }
+
             Section {
                 ForEach(pluginURLs, id: \.path) { url in
                     pluginRow(url)
@@ -100,7 +140,54 @@ struct InjectTargetView: View {
             } header: {
                 Text(NSLocalizedString("Plug-Ins", comment: ""))
             } footer: {
-                Text(NSLocalizedString("Defaults to ProtobufLite. If ProtobufLite3 is present, that is selected instead. Plug-ins that do not need it stay on the main executable.", comment: ""))
+                Text(showsProHost
+                    ? NSLocalizedString("Defaults to ProtobufLite. If ProtobufLite3 is present, that is selected instead. Plug-ins that do not need it stay on the main executable.", comment: "")
+                    : NSLocalizedString("Plug-ins default to the standard injection strategy. Choose a specific unencrypted framework host below if needed.", comment: ""))
+            }
+
+            if !encryptedHostNames.isEmpty {
+                Section {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            showEncryptedHosts.toggle()
+                        }
+                    } label: {
+                        HStack {
+                            Label(
+                                NSLocalizedString("Encrypted Hosts (Unavailable)", comment: ""),
+                                systemImage: "lock.fill"
+                            )
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+
+                            Spacer()
+
+                            Text("\(encryptedHostNames.count)")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+
+                            Image(systemName: showEncryptedHosts ? "chevron.up" : "chevron.down")
+                                .font(.caption.weight(.semibold))
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    .buttonStyle(PlainButtonStyle())
+
+                    if showEncryptedHosts {
+                        ForEach(encryptedHostNames, id: \.self) { host in
+                            HStack {
+                                Text(host)
+                                    .foregroundColor(.secondary)
+                                Spacer()
+                                Label(NSLocalizedString("Encrypted", comment: ""), systemImage: "lock.fill")
+                                    .font(.caption)
+                                    .foregroundColor(.orange)
+                            }
+                        }
+                    }
+                } footer: {
+                    Text(NSLocalizedString("Encrypted frameworks cannot be modified directly.", comment: ""))
+                }
             }
 
             Section {
@@ -111,22 +198,22 @@ struct InjectTargetView: View {
                     Text(NSLocalizedString("Start Injection", comment: ""))
                         .frame(maxWidth: .infinity)
                 }
+                .disabled(pluginURLs.isEmpty)
             }
         }
-        .navigationTitle(NSLocalizedString("Inject Into", comment: ""))
-        .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func failureContent(_ message: String) -> some View {
-        VStack {
-            Text(message)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-                .padding()
+    @ViewBuilder
+    private var hostOptionLabels: some View {
+        Text(InjectorV3.HostPreference.standard.localizedDescription)
+            .tag(InjectorV3.HostPreference.standard.storageValue)
+        if showsProHost {
+            Text(proOptionTitle)
+                .tag(InjectorV3.HostPreference.liteFamily.storageValue)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle(NSLocalizedString("Inject Into", comment: ""))
-        .navigationBarTitleDisplayMode(.inline)
+        ForEach(namedHosts, id: \.self) { host in
+            Text(host).tag(InjectorV3.HostPreference.named(host).storageValue)
+        }
     }
 
     @ViewBuilder
@@ -134,15 +221,7 @@ struct InjectTargetView: View {
         let name = url.lastPathComponent
         if Self.allowsHostSelection(url) {
             Picker(name, selection: preferenceBinding(for: name)) {
-                Text(InjectorV3.HostPreference.standard.localizedDescription)
-                    .tag(InjectorV3.HostPreference.standard.storageValue)
-                if showsProHost {
-                    Text(proOptionTitle)
-                        .tag(InjectorV3.HostPreference.liteFamily.storageValue)
-                }
-                ForEach(namedHosts, id: \.self) { host in
-                    Text(host).tag(InjectorV3.HostPreference.named(host).storageValue)
-                }
+                hostOptionLabels
             }
         } else {
             HStack {
@@ -154,6 +233,26 @@ struct InjectTargetView: View {
         }
     }
 
+    private var selectablePlugInURLs: [URL] {
+        pluginURLs.filter(Self.allowsHostSelection)
+    }
+
+    private var injectableHostNames: [String] {
+        dependencyHosts.filter { !$0.isEncrypted }.map(\.name)
+    }
+
+    private var encryptedHostNames: [String] {
+        dependencyHosts.filter(\.isEncrypted).map(\.name)
+    }
+
+    private var showsProtobufLite3: Bool {
+        injectableHostNames.contains("ProtobufLite3.framework")
+    }
+
+    private var showsProHost: Bool {
+        showsProtobufLite3 || injectableHostNames.contains("ProtobufLite.framework")
+    }
+
     private var proOptionTitle: String {
         showsProtobufLite3
             ? NSLocalizedString("ProtobufLite3", comment: "")
@@ -161,9 +260,29 @@ struct InjectTargetView: View {
     }
 
     private var namedHosts: [String] {
-        dependencyHosts.filter { host in
+        injectableHostNames.filter { host in
             host != "ProtobufLite.framework" && host != "ProtobufLite3.framework"
         }
+    }
+
+    private var currentUniformSelection: String? {
+        let values = Set(selectablePlugInURLs.map { (hostPreferences[$0.lastPathComponent] ?? defaultPreference).storageValue })
+        return values.count == 1 ? values.first : nil
+    }
+
+    private var applyAllBinding: Binding<String> {
+        Binding(
+            get: { currentUniformSelection ?? Self.mixedSelectionTag },
+            set: { newValue in
+                guard newValue != Self.mixedSelectionTag else {
+                    return
+                }
+                let preference = InjectorV3.HostPreference(storageValue: newValue)
+                for url in selectablePlugInURLs {
+                    hostPreferences[url.lastPathComponent] = preference
+                }
+            }
+        )
     }
 
     private func preferenceBinding(for name: String) -> Binding<String> {
@@ -182,59 +301,72 @@ struct InjectTargetView: View {
             return
         }
         didPrepare = true
+        isPreparing = true
+        prepareError = nil
 
-        let needsExpansion = urlList.contains { url in
+        let appURL = app.url
+        let sources = urlList
+        let needsExpansion = sources.contains { url in
             let ext = url.pathExtension.lowercased()
             return ext == "deb" || ext == "zip"
         }
-        guard needsExpansion else {
-            applyResolvedURLs(urlList)
-            return
-        }
 
-        isPreparing = true
-        let appURL = app.url
-        let sources = urlList
         DispatchQueue.global(qos: .userInitiated).async {
+            let hosts = InjectorV3.availableDependencyHosts(in: appURL)
+                .map { DependencyHost(name: $0.name, isEncrypted: $0.isEncrypted) }
+
             let resolved: Result<[URL], Error>
-            do {
-                let injector = try InjectorV3(appURL)
-                resolved = .success(try injector.expandPlugInPackages(sources))
-            } catch {
-                resolved = .failure(error)
+            if needsExpansion {
+                do {
+                    let injector = try InjectorV3(appURL)
+                    resolved = .success(try injector.expandPlugInPackages(sources))
+                } catch {
+                    resolved = .failure(error)
+                }
+            } else {
+                resolved = .success(sources)
             }
+
             DispatchQueue.main.async {
+                dependencyHosts = hosts
                 switch resolved {
                 case let .success(urls):
-                    applyResolvedURLs(urls)
+                    applyResolvedURLs(urls, hosts: hosts)
                 case let .failure(error):
-                    prepareError = error.localizedDescription
+                    prepareError = error
                     isPreparing = false
                 }
             }
         }
     }
 
-    private func applyResolvedURLs(_ urls: [URL]) {
+    private func applyResolvedURLs(_ urls: [URL], hosts: [DependencyHost]) {
+        let injectableNames = hosts.filter { !$0.isEncrypted }.map(\.name)
+        let hasProHost = injectableNames.contains("ProtobufLite3.framework")
+            || injectableNames.contains("ProtobufLite.framework")
+
         pluginURLs = urls
         hostPreferences = Self.preferences(
             for: urls,
             bid: app.bid,
-            hosts: dependencyHosts,
-            showsProHost: showsProHost
+            hosts: injectableNames,
+            showsProHost: hasProHost
         )
+        isPreparing = false
         if Self.shouldSkipPrompt(urls: urls, bid: app.bid) {
             isInjecting = true
         }
-        isPreparing = false
     }
 
     private static func shouldSkipPrompt(urls: [URL], bid: String) -> Bool {
-        guard InjectorV3.smartInjectionEnabled(for: bid) else {
+        guard !urls.isEmpty else {
             return false
         }
         let selectable = urls.filter(allowsHostSelection)
-        guard !selectable.isEmpty else {
+        if selectable.isEmpty {
+            return true
+        }
+        guard InjectorV3.smartInjectionEnabled(for: bid) else {
             return false
         }
         let memory = InjectorV3.smartHostPreferences(bid: bid)

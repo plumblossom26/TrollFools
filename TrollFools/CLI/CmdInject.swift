@@ -47,7 +47,7 @@ struct CmdInject: ParsableCommand {
             injector.appID = appID
         }
         if injector.teamID.isEmpty {
-            if let teamID = app.teamID() {
+            if let teamID = app.teamID(), !teamID.isEmpty {
                 injector.teamID = teamID
             } else {
                 injector.teamID = "0000000000"

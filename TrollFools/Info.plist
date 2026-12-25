@@ -10,15 +10,15 @@
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLName</key>
-			<string>wiki.qaq.TrollFools.autoinject</string>
+			<string>com.rexin.TrollFools.autoinject</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>trollfools</string>
+				<string>trollfools-rexin</string>
 			</array>
 		</dict>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>TrollFools uses the local network to receive plug-in push notifications and auto-injection requests from your computer.</string>
+	<string>TrollFools uses the local network to access plug-ins stored in local network SMB shared folders.</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

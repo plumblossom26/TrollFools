@@ -28,9 +28,9 @@ extension InjectorV3 {
             args.append(String(format: "%d", owner))
         }
         args.append(target.path)
-        let retCode = try Execute.rootSpawn(binary: Self.chownBinaryURL.path, arguments: args, ddlog: logger)
-        guard case let .exit(code) = retCode, code == EXIT_SUCCESS else {
-            try throwCommandFailure("chown", reason: retCode)
+        let receipt = try Execute.rootSpawnWithOutputs(binary: Self.chownBinaryURL.path, arguments: args, ddlog: logger)
+        guard receipt.error == nil, case let .exit(code) = receipt.terminationReason, code == EXIT_SUCCESS else {
+            try throwCommandFailure("chown", receipt: receipt)
         }
     }
 
@@ -39,17 +39,29 @@ extension InjectorV3 {
     }
 
     private func rootChangeOwner(_ target: URL, owner: uid_t, groupOwner: uid_t? = nil, recursively: Bool = false) throws {
-        let attrs: [FileAttributeKey: Any] = [
-            .ownerAccountID: NSNumber(value: owner),
-            .groupOwnerAccountID: NSNumber(value: groupOwner ?? owner),
-        ]
-        if !recursively {
-            try FileManager.default.setAttributes(attrs, ofItemAtPath: target.path)
+        let gid: gid_t = groupOwner.map { gid_t($0) } ?? gid_t(bitPattern: -1)
+
+        func chownSingle(_ url: URL) throws {
+            let ret = url.withUnsafeFileSystemRepresentation { path -> Int32 in
+                guard let path else {
+                    errno = EINVAL
+                    return -1
+                }
+                return lchown(path, owner, gid)
+            }
+            guard ret == 0 else {
+                throw POSIXError(POSIXError.Code(rawValue: errno) ?? .EPERM)
+            }
+        }
+
+        try chownSingle(target)
+        guard recursively else {
             return
         }
+
         if let enumerator = FileManager.default.enumerator(at: target, includingPropertiesForKeys: nil) {
             for case let fileURL as URL in enumerator {
-                try FileManager.default.setAttributes(attrs, ofItemAtPath: fileURL.path)
+                try chownSingle(fileURL)
             }
         }
     }
@@ -77,9 +89,9 @@ extension InjectorV3 {
             args.append("--reflink=auto")
         }
         args += ["-rfp", srcURL.path, destURL.path]
-        let retCode = try Execute.rootSpawn(binary: Self.cpBinaryURL.path, arguments: args, ddlog: logger)
-        guard case let .exit(code) = retCode, code == EXIT_SUCCESS else {
-            try throwCommandFailure("cp", reason: retCode)
+        let receipt = try Execute.rootSpawnWithOutputs(binary: Self.cpBinaryURL.path, arguments: args, ddlog: logger)
+        guard receipt.error == nil, case let .exit(code) = receipt.terminationReason, code == EXIT_SUCCESS else {
+            try throwCommandFailure("cp", receipt: receipt)
         }
     }
 
@@ -98,72 +110,76 @@ extension InjectorV3 {
         var hasCodeSign = false
         var preservesEntitlements = false
 
+        func sliceHasCodeSign(_ machOFile: MachOFile) -> Bool {
+            for command in machOFile.loadCommands {
+                if case .codeSignature = command {
+                    return true
+                }
+            }
+            return false
+        }
+
         let targetFile = try MachOKit.loadFromFile(url: target)
         switch targetFile {
         case let .machO(machOFile):
             preservesEntitlements = machOFile.header.fileType == .execute
-            for command in machOFile.loadCommands {
-                switch command {
-                case .codeSignature:
-                    hasCodeSign = true
-                    break
-                default:
-                    continue
-                }
-            }
+            hasCodeSign = sliceHasCodeSign(machOFile)
         case let .fat(fatFile):
             let machOFiles = try fatFile.machOFiles()
-            for machOFile in machOFiles {
-                preservesEntitlements = machOFile.header.fileType == .execute
-                for command in machOFile.loadCommands {
-                    switch command {
-                    case .codeSignature:
-                        hasCodeSign = true
-                        break
-                    default:
-                        continue
-                    }
-                }
-            }
+            hasCodeSign = !machOFiles.isEmpty && machOFiles.allSatisfy(sliceHasCodeSign)
+            preservesEntitlements = machOFiles.contains { $0.header.fileType == .execute }
         }
 
         guard force || !hasCodeSign else {
             return
         }
 
-        if preservesEntitlements {
-            var receipt: AuxiliaryExecute.ExecuteReceipt
-
-            receipt = try Execute.rootSpawnWithOutputs(binary: Self.ldidBinaryURL.path, arguments: [
+        if preservesEntitlements && hasCodeSign {
+            let entReceipt = try Execute.rootSpawnWithOutputs(binary: Self.ldidBinaryURL.path, arguments: [
                 "-e", target.path,
             ], ddlog: logger)
 
-            guard case let .exit(code) = receipt.terminationReason, code == EXIT_SUCCESS else {
-                try throwCommandFailure("ldid", reason: receipt.terminationReason)
+            guard entReceipt.error == nil,
+                  case let .exit(code) = entReceipt.terminationReason,
+                  code == EXIT_SUCCESS
+            else {
+                try throwCommandFailure("ldid", receipt: entReceipt)
             }
 
-            let xmlContent = receipt.stdout
-            let xmlURL = temporaryDirectoryURL
-                .appendingPathComponent("\(UUID().uuidString)_\(target.lastPathComponent)")
-                .appendingPathExtension("xml")
+            let xmlContent = entReceipt.stdout
+            if !xmlContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let xmlURL = temporaryDirectoryURL
+                    .appendingPathComponent("\(UUID().uuidString)_\(target.lastPathComponent)")
+                    .appendingPathExtension("xml")
+                defer {
+                    try? FileManager.default.removeItem(at: xmlURL)
+                }
 
-            try xmlContent.write(to: xmlURL, atomically: true, encoding: .utf8)
+                try xmlContent.write(to: xmlURL, atomically: true, encoding: .utf8)
 
-            receipt = try Execute.rootSpawnWithOutputs(binary: Self.ldidBinaryURL.path, arguments: [
-                "-S\(xmlURL.path)", target.path,
-            ], ddlog: logger)
+                let signReceipt = try Execute.rootSpawnWithOutputs(binary: Self.ldidBinaryURL.path, arguments: [
+                    "-S\(xmlURL.path)", target.path,
+                ], ddlog: logger)
 
-            guard case let .exit(code) = receipt.terminationReason, code == EXIT_SUCCESS else {
-                try throwCommandFailure("ldid", reason: receipt.terminationReason)
+                guard signReceipt.error == nil,
+                      case let .exit(signCode) = signReceipt.terminationReason,
+                      signCode == EXIT_SUCCESS
+                else {
+                    try throwCommandFailure("ldid", receipt: signReceipt)
+                }
+                return
             }
-        } else {
-            let retCode = try Execute.rootSpawn(binary: Self.ldidBinaryURL.path, arguments: [
-                "-S", target.path,
-            ], ddlog: logger)
+        }
 
-            guard case let .exit(code) = retCode, code == EXIT_SUCCESS else {
-                try throwCommandFailure("ldid", reason: retCode)
-            }
+        let receipt = try Execute.rootSpawnWithOutputs(binary: Self.ldidBinaryURL.path, arguments: [
+            "-S", target.path,
+        ], ddlog: logger)
+
+        guard receipt.error == nil,
+              case let .exit(code) = receipt.terminationReason,
+              code == EXIT_SUCCESS
+        else {
+            try throwCommandFailure("ldid", receipt: receipt)
         }
     }
 
@@ -181,9 +197,9 @@ extension InjectorV3 {
             args.append("-p")
         }
         args.append(target.path)
-        let retCode = try Execute.rootSpawn(binary: Self.mkdirBinaryURL.path, arguments: args, ddlog: logger)
-        guard case let .exit(code) = retCode, code == EXIT_SUCCESS else {
-            try throwCommandFailure("mkdir", reason: retCode)
+        let receipt = try Execute.rootSpawnWithOutputs(binary: Self.mkdirBinaryURL.path, arguments: args, ddlog: logger)
+        guard receipt.error == nil, case let .exit(code) = receipt.terminationReason, code == EXIT_SUCCESS else {
+            try throwCommandFailure("mkdir", receipt: receipt)
         }
     }
 
@@ -206,7 +222,7 @@ extension InjectorV3 {
             try rootMove(from: srcURL, to: destURL, overwrite: overwrite)
             return
         }
-        if overwrite {
+        if overwrite && checkIsDirectory(destURL) {
             try? cmdRemove(destURL, recursively: true)
         }
         var args = [String]()
@@ -214,14 +230,31 @@ extension InjectorV3 {
             args.append("-f")
         }
         args += [srcURL.path, destURL.path]
-        let retCode = try Execute.rootSpawn(binary: Self.mvBinaryURL.path, arguments: args, ddlog: logger)
-        guard case let .exit(code) = retCode, code == EXIT_SUCCESS else {
-            try throwCommandFailure("mv", reason: retCode)
+        let receipt = try Execute.rootSpawnWithOutputs(binary: Self.mvBinaryURL.path, arguments: args, ddlog: logger)
+        guard receipt.error == nil, case let .exit(code) = receipt.terminationReason, code == EXIT_SUCCESS else {
+            try throwCommandFailure("mv", receipt: receipt)
         }
     }
 
     private func rootMove(from srcURL: URL, to destURL: URL, overwrite: Bool = false) throws {
         if overwrite {
+            if !checkIsDirectory(destURL) {
+                let ret = srcURL.withUnsafeFileSystemRepresentation { srcPath -> Int32 in
+                    destURL.withUnsafeFileSystemRepresentation { destPath -> Int32 in
+                        guard let srcPath, let destPath else {
+                            errno = EINVAL
+                            return -1
+                        }
+                        return rename(srcPath, destPath)
+                    }
+                }
+                if ret == 0 {
+                    return
+                }
+                if errno != EXDEV {
+                    throw POSIXError(POSIXError.Code(rawValue: errno) ?? .EPERM)
+                }
+            }
             try? rootRemove(destURL, recursively: true)
         }
         try FileManager.default.moveItem(at: srcURL, to: destURL)
@@ -236,23 +269,36 @@ extension InjectorV3 {
             try rootRemove(target, recursively: recursively)
             return
         }
-        let retCode = try Execute.rootSpawn(binary: Self.rmBinaryURL.path, arguments: [
+        let receipt = try Execute.rootSpawnWithOutputs(binary: Self.rmBinaryURL.path, arguments: [
             recursively ? "-rf" : "-f", target.path,
         ], ddlog: logger)
-        guard case let .exit(code) = retCode, code == EXIT_SUCCESS else {
-            try throwCommandFailure("rm", reason: retCode)
+        guard receipt.error == nil, case let .exit(code) = receipt.terminationReason, code == EXIT_SUCCESS else {
+            try throwCommandFailure("rm", receipt: receipt)
         }
     }
 
     private func rootRemove(_ target: URL, recursively: Bool = false) throws {
         if !recursively {
-            let retCode = target.withUnsafeFileSystemRepresentation { unlink($0) }
-            guard retCode == 0 else {
+            let retCode = target.withUnsafeFileSystemRepresentation { path -> Int32 in
+                guard let path else {
+                    errno = EINVAL
+                    return -1
+                }
+                return unlink(path)
+            }
+            guard retCode == 0 || errno == ENOENT else {
                 throw POSIXError(POSIXError.Code(rawValue: errno) ?? .EPERM)
             }
             return
         }
-        try FileManager.default.removeItem(at: target)
+        do {
+            try FileManager.default.removeItem(at: target)
+        } catch let error as NSError
+            where (error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError)
+            || (error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT))
+        {
+            return
+        }
     }
 
     // MARK: - ct_bypass
@@ -261,11 +307,11 @@ extension InjectorV3 {
 
     func cmdCoreTrustBypass(_ target: URL, teamID: String) throws {
         try cmdPseudoSign(target)
-        let retCode = try Execute.rootSpawn(binary: Self.ctBypassBinaryURL.path, arguments: [
+        let receipt = try Execute.rootSpawnWithOutputs(binary: Self.ctBypassBinaryURL.path, arguments: [
             "-r", "-i", target.path, "-t", teamID,
         ], ddlog: logger)
-        guard case let .exit(code) = retCode, code == EXIT_SUCCESS else {
-            try throwCommandFailure("ct_bypass", reason: retCode)
+        guard receipt.error == nil, case let .exit(code) = receipt.terminationReason, code == EXIT_SUCCESS else {
+            try throwCommandFailure("ct_bypass", receipt: receipt)
         }
     }
 
@@ -285,9 +331,9 @@ extension InjectorV3 {
         if weak {
             args.append("--weak")
         }
-        let retCode = try Execute.rootSpawn(binary: Self.insertDylibBinaryURL.path, arguments: args, ddlog: logger)
-        guard case let .exit(code) = retCode, code == EXIT_SUCCESS else {
-            try throwCommandFailure("insert_dylib", reason: retCode)
+        let receipt = try Execute.rootSpawnWithOutputs(binary: Self.insertDylibBinaryURL.path, arguments: args, ddlog: logger)
+        guard receipt.error == nil, case let .exit(code) = receipt.terminationReason, code == EXIT_SUCCESS else {
+            try throwCommandFailure("insert_dylib", receipt: receipt)
         }
     }
 
@@ -301,21 +347,21 @@ extension InjectorV3 {
             return
         }
         try cmdPseudoSign(target, force: true)
-        let retCode = try Execute.rootSpawn(binary: Self.installNameToolBinaryURL.path, arguments: [
+        let receipt = try Execute.rootSpawnWithOutputs(binary: Self.installNameToolBinaryURL.path, arguments: [
             "-add_rpath", name, target.path,
         ], ddlog: logger)
-        guard case let .exit(code) = retCode, code == EXIT_SUCCESS else {
-            try throwCommandFailure("install_name_tool", reason: retCode)
+        guard receipt.error == nil, case let .exit(code) = receipt.terminationReason, code == EXIT_SUCCESS else {
+            try throwCommandFailure("install_name_tool", receipt: receipt)
         }
     }
 
     func cmdChangeLoadCommandDylib(_ target: URL, from srcName: String, to destName: String) throws {
         try cmdPseudoSign(target, force: true)
-        let retCode = try Execute.rootSpawn(binary: Self.installNameToolBinaryURL.path, arguments: [
+        let receipt = try Execute.rootSpawnWithOutputs(binary: Self.installNameToolBinaryURL.path, arguments: [
             "-change", srcName, destName, target.path,
         ], ddlog: logger)
-        guard case let .exit(code) = retCode, code == EXIT_SUCCESS else {
-            try throwCommandFailure("install-name-tool", reason: retCode)
+        guard receipt.error == nil, case let .exit(code) = receipt.terminationReason, code == EXIT_SUCCESS else {
+            try throwCommandFailure("install_name_tool", receipt: receipt)
         }
     }
 
@@ -328,23 +374,18 @@ extension InjectorV3 {
         guard dylibs.contains(name) else {
             return
         }
-        let retCode = try Execute.rootSpawn(binary: Self.optoolBinaryURL.path, arguments: [
+        let receipt = try Execute.rootSpawnWithOutputs(binary: Self.optoolBinaryURL.path, arguments: [
             "uninstall", "-p", name, "-t", target.path,
         ], ddlog: logger)
-        guard case let .exit(code) = retCode, code == EXIT_SUCCESS else {
-            try throwCommandFailure("optool", reason: retCode)
+        guard receipt.error == nil, case let .exit(code) = receipt.terminationReason, code == EXIT_SUCCESS else {
+            try throwCommandFailure("optool", receipt: receipt)
         }
     }
 
     // MARK: - Error Handling
 
-    fileprivate func throwCommandFailure(_ command: String, reason: AuxiliaryExecute.TerminationReason) throws -> Never {
-        switch reason {
-        case let .exit(code):
-            throw Error.generic(String(format: NSLocalizedString("%@ exited with code %d", comment: ""), command, code))
-        case let .uncaughtSignal(signal):
-            throw Error.generic(String(format: NSLocalizedString("%@ terminated with signal %d", comment: ""), command, signal))
-        }
+    fileprivate func throwCommandFailure(_ command: String, receipt: AuxiliaryExecute.ExecuteReceipt) throws -> Never {
+        try Execute.throwCommandFailure(command, receipt: receipt)
     }
 
     // MARK: - Path Finder

@@ -166,11 +166,17 @@ struct AutoInjectRule: Codable, Identifiable, Equatable {
     var injectedHashes: [String]
     /// Per-filename SHA-256 hash map for quick lookup & history clarity.
     var injectedHashByFileName: [String: String]
+    /// Per-target-bundle-ID SHA-256 hash registry so adding a new target app never falsely skips it.
+    var injectedHashesByBid: [String: [String]]
+    /// Per-candidate-hash expanded asset filenames so manual plug-in removal is accurately detected.
+    var injectedAssetsByHash: [String: [String]]
     var lastInjectedFileName: String?
     var lastInjectedDate: Date?
     var lastInjectedAssetsByBid: [String: [String]]
     var lastErrorMessage: String?
     var autoCreated: Bool
+
+    private static let maxTrackedHashes = 200
 
     init(
         id: UUID = UUID(),
@@ -191,6 +197,8 @@ struct AutoInjectRule: Codable, Identifiable, Equatable {
         lastFailedHashByKey: [String: String] = [:],
         injectedHashes: [String] = [],
         injectedHashByFileName: [String: String] = [:],
+        injectedHashesByBid: [String: [String]] = [:],
+        injectedAssetsByHash: [String: [String]] = [:],
         lastInjectedFileName: String? = nil,
         lastInjectedDate: Date? = nil,
         lastInjectedAssetsByBid: [String: [String]] = [:],
@@ -215,6 +223,8 @@ struct AutoInjectRule: Codable, Identifiable, Equatable {
         self.lastFailedHashByKey = lastFailedHashByKey
         self.injectedHashes = injectedHashes
         self.injectedHashByFileName = injectedHashByFileName
+        self.injectedHashesByBid = injectedHashesByBid
+        self.injectedAssetsByHash = injectedAssetsByHash
         self.lastInjectedFileName = lastInjectedFileName
         self.lastInjectedDate = lastInjectedDate
         self.lastInjectedAssetsByBid = lastInjectedAssetsByBid
@@ -242,6 +252,8 @@ struct AutoInjectRule: Codable, Identifiable, Equatable {
         lastFailedHashByKey = try c.decodeIfPresent([String: String].self, forKey: .lastFailedHashByKey) ?? [:]
         var decodedHashes = try c.decodeIfPresent([String].self, forKey: .injectedHashes) ?? []
         var decodedByFile = try c.decodeIfPresent([String: String].self, forKey: .injectedHashByFileName) ?? [:]
+        var decodedByBid = try c.decodeIfPresent([String: [String]].self, forKey: .injectedHashesByBid) ?? [:]
+        let decodedAssetsByHash = try c.decodeIfPresent([String: [String]].self, forKey: .injectedAssetsByHash) ?? [:]
         lastInjectedFileName = try c.decodeIfPresent(String.self, forKey: .lastInjectedFileName)
         lastInjectedDate = try c.decodeIfPresent(Date.self, forKey: .lastInjectedDate)
         lastInjectedAssetsByBid = try c.decodeIfPresent([String: [String]].self, forKey: .lastInjectedAssetsByBid) ?? [:]
@@ -261,8 +273,25 @@ struct AutoInjectRule: Codable, Identifiable, Equatable {
         {
             decodedByFile[fileName] = legacyHash
         }
+        // Migrate legacy global hashes to known already-injected target bundle IDs
+        if decodedByBid.isEmpty && !decodedHashes.isEmpty {
+            let legacyTargets: [String]
+            if !lastInjectedAssetsByBid.isEmpty {
+                legacyTargets = Array(lastInjectedAssetsByBid.keys)
+            } else if lastInjectedDate != nil {
+                legacyTargets = targetBundleIDs
+            } else {
+                legacyTargets = []
+            }
+            for bid in legacyTargets {
+                decodedByBid[bid] = decodedHashes
+            }
+        }
         injectedHashes = decodedHashes
         injectedHashByFileName = decodedByFile
+        injectedHashesByBid = decodedByBid
+        injectedAssetsByHash = decodedAssetsByHash
+        pruneHashRegistries()
     }
 
     func hasInjected(fileName: String, hash: String) -> Bool {
@@ -272,13 +301,39 @@ struct AutoInjectRule: Codable, Identifiable, Equatable {
         return injectedHashes.contains(hash)
     }
 
+    func hasInjected(fileName: String, hash: String, forBid bid: String) -> Bool {
+        if let bidHashes = injectedHashesByBid[bid] {
+            return bidHashes.contains(hash)
+        }
+        return false
+    }
+
     mutating func recordInjected(fileName: String, hash: String) {
+        Self.appendHash(hash, to: &injectedHashes)
         injectedHashByFileName[fileName] = hash
-        if !injectedHashes.contains(hash) {
-            injectedHashes.append(hash)
-            if injectedHashes.count > 200 {
-                injectedHashes.removeFirst(injectedHashes.count - 200)
-            }
+        lastInjectedFileHash = hash
+        lastInjectedHashByKey["default"] = hash
+        lastInjectedFileName = fileName
+        lastInjectedDate = Date()
+        lastFailedFileHash = nil
+        lastErrorMessage = nil
+        pruneHashRegistries()
+    }
+
+    mutating func recordInjected(
+        fileName: String,
+        hash: String,
+        forBid bid: String,
+        assetNames: [String] = []
+    ) {
+        var bidHashes = injectedHashesByBid[bid] ?? []
+        Self.appendHash(hash, to: &bidHashes)
+        injectedHashesByBid[bid] = bidHashes
+
+        Self.appendHash(hash, to: &injectedHashes)
+        injectedHashByFileName[fileName] = hash
+        if !assetNames.isEmpty {
+            injectedAssetsByHash[hash] = assetNames
         }
         lastInjectedFileHash = hash
         lastInjectedHashByKey["default"] = hash
@@ -286,17 +341,86 @@ struct AutoInjectRule: Codable, Identifiable, Equatable {
         lastInjectedDate = Date()
         lastFailedFileHash = nil
         lastErrorMessage = nil
+        pruneHashRegistries()
+    }
+
+    /// Records a superseded older build from the same version family without overwriting
+    /// `lastInjectedFileHash` or `lastInjectedFileName`.
+    mutating func recordSuperseded(fileName: String, hash: String, forBid bid: String? = nil) {
+        if let bid {
+            var bidHashes = injectedHashesByBid[bid] ?? []
+            Self.appendHash(hash, to: &bidHashes)
+            injectedHashesByBid[bid] = bidHashes
+        }
+        Self.appendHash(hash, to: &injectedHashes)
+        injectedHashByFileName[fileName] = hash
+        pruneHashRegistries()
+    }
+
+    private static func appendHash(_ hash: String, to list: inout [String]) {
+        guard !hash.isEmpty else { return }
+        if let existingIdx = list.firstIndex(of: hash) {
+            list.remove(at: existingIdx)
+        }
+        list.append(hash)
+        if list.count > Self.maxTrackedHashes {
+            list.removeFirst(list.count - Self.maxTrackedHashes)
+        }
+    }
+
+    private mutating func pruneHashRegistries() {
+        if injectedHashes.count > Self.maxTrackedHashes {
+            injectedHashes.removeFirst(injectedHashes.count - Self.maxTrackedHashes)
+        }
+        var validHashes = Set(injectedHashes)
+        for bid in Array(injectedHashesByBid.keys) {
+            guard var list = injectedHashesByBid[bid] else { continue }
+            if list.count > Self.maxTrackedHashes {
+                list.removeFirst(list.count - Self.maxTrackedHashes)
+                injectedHashesByBid[bid] = list
+            }
+            validHashes.formUnion(list)
+        }
+
+        injectedHashByFileName = injectedHashByFileName.filter { validHashes.contains($0.value) }
+        if injectedHashByFileName.count > Self.maxTrackedHashes {
+            let keepName = lastInjectedFileName
+            let recentHashRank: [String: Int] = Dictionary(
+                injectedHashes.enumerated().map { ($0.element, $0.offset) },
+                uniquingKeysWith: { _, latest in latest }
+            )
+            let sortedEntries = injectedHashByFileName.sorted { lhs, rhs in
+                if lhs.key == keepName { return true }
+                if rhs.key == keepName { return false }
+                let lRank = recentHashRank[lhs.value] ?? -1
+                let rRank = recentHashRank[rhs.value] ?? -1
+                if lRank != rRank { return lRank > rRank }
+                return lhs.key < rhs.key
+            }
+            injectedHashByFileName = Dictionary(
+                uniqueKeysWithValues: sortedEntries.prefix(Self.maxTrackedHashes).map { ($0.key, $0.value) }
+            )
+        }
+
+        injectedAssetsByHash = injectedAssetsByHash.filter { validHashes.contains($0.key) }
+        if injectedAssetsByHash.count > Self.maxTrackedHashes {
+            let keepHashes = Set(injectedHashes.suffix(Self.maxTrackedHashes))
+            injectedAssetsByHash = injectedAssetsByHash.filter { keepHashes.contains($0.key) }
+        }
     }
 
     mutating func resetInjectedHistory() {
         injectedHashes.removeAll()
         injectedHashByFileName.removeAll()
+        injectedHashesByBid.removeAll()
+        injectedAssetsByHash.removeAll()
         lastInjectedFileHash = nil
         lastFailedFileHash = nil
         lastInjectedHashByKey.removeAll()
         lastFailedHashByKey.removeAll()
         lastInjectedFileName = nil
         lastInjectedDate = nil
+        lastInjectedAssetsByBid.removeAll()
         lastErrorMessage = nil
     }
 

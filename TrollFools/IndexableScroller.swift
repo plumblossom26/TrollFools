@@ -9,54 +9,71 @@ import SwiftUI
 
 struct IndexableScroller: View {
     let indexes: [String]
-    let feedback = UISelectionFeedbackGenerator()
-
     @Binding var currentIndex: String?
-    @GestureState private var dragLocation: CGPoint = .zero
+
+    private static let feedback = UISelectionFeedbackGenerator()
+    @GestureState private var isDragging: Bool = false
 
     var body: some View {
-        HStack {
-            VStack(spacing: 0) {
-                ForEach(indexes, id: \.self) { index in
-                    Text(index)
-                        .font(.footnote)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.accentColor)
-                        .padding(.trailing, 12)
-                        .background(dragObserver(index))
-                }
+        VStack(spacing: 1) {
+            ForEach(indexes, id: \.self) { index in
+                Text(index)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(currentIndex == index ? .primary : .secondary)
+                    .opacity(currentIndex == index ? 1.0 : 0.78)
+                    .frame(width: 20, height: 14)
             }
-            .gesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                    .updating($dragLocation) { value, state, _ in
-                        state = value.location
-                    }
-                    .onEnded { _ in
-                        currentIndex = nil
-                    }
-            )
-
-            Spacer()
+        }
+        .padding(.vertical, 4)
+        .frame(width: 20)
+        .contentShape(Rectangle())
+        .overlay(
+            GeometryReader { proxy in
+                Color.clear
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                            .updating($isDragging) { _, state, _ in
+                                if !state {
+                                    state = true
+                                }
+                            }
+                            .onChanged { value in
+                                updateIndex(forY: value.location.y, totalHeight: proxy.size.height)
+                            }
+                            .onEnded { _ in
+                                clearIndex()
+                            }
+                    )
+            }
+        )
+        .onChange(of: isDragging) { dragging in
+            if !dragging {
+                clearIndex()
+            }
+        }
+        .onDisappear {
+            clearIndex()
         }
     }
 
-    func dragObserver(_ index: String) -> some View {
-        GeometryReader { geometry in
-            dragObserver(index: index, geometry: geometry)
+    private func updateIndex(forY y: CGFloat, totalHeight: CGFloat) {
+        guard !indexes.isEmpty, totalHeight > 0 else { return }
+        let clampedY = min(max(y, 0), totalHeight - 0.001)
+        let rawIndex = Int((clampedY / totalHeight) * CGFloat(indexes.count))
+        let safeIndex = min(max(rawIndex, 0), indexes.count - 1)
+        let next = indexes[safeIndex]
+        if currentIndex != next {
+            currentIndex = next
+            Self.feedback.selectionChanged()
+            Self.feedback.prepare()
         }
     }
 
-    func dragObserver(index: String, geometry: GeometryProxy) -> some View {
-        if geometry.frame(in: .global).contains(dragLocation) {
-            DispatchQueue.main.async {
-                let previousIndex = currentIndex
-                currentIndex = index
-                if currentIndex != previousIndex {
-                    feedback.selectionChanged()
-                }
-            }
+    private func clearIndex() {
+        if currentIndex != nil {
+            currentIndex = nil
         }
-        return Rectangle().fill(.background).opacity(0.05)
     }
 }
 
@@ -65,7 +82,7 @@ struct IndexableScroller: View {
 struct IndexableScroller_Previews: PreviewProvider {
     static var previews: some View {
         IndexableScroller(
-            indexes: ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "#"],
+            indexes: ["★", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "#"],
             currentIndex: .constant(nil)
         )
     }

@@ -17,6 +17,7 @@
 #import <stdlib.h>
 #import <string.h>
 #import <sys/sysctl.h>
+#import <sys/wait.h>
 #import <time.h>
 #import <unistd.h>
 
@@ -24,6 +25,10 @@ extern char **environ;
 
 #ifndef POSIX_SPAWN_SETSID
 #define POSIX_SPAWN_SETSID 0x0400
+#endif
+
+#ifndef POSIX_SPAWN_CLOEXEC_DEFAULT
+#define POSIX_SPAWN_CLOEXEC_DEFAULT 0x4000
 #endif
 
 FOUNDATION_EXTERN void TFUtilKillAll(NSString *bundlePathOrExecutableName, BOOL softly);
@@ -357,6 +362,8 @@ NSData * _Nullable TFZStdDecompressData(NSData * _Nonnull data) {
         return nil;
     }
 
+    static const size_t kMaxZStdDecompressedSize = 512UL * 1024UL * 1024UL; // 512 MB
+
     NSMutableData *output = [NSMutableData data];
     ZSTD_inBuffer input = { .src = data.bytes, .size = data.length, .pos = 0 };
     size_t streamResult = 1;
@@ -372,10 +379,15 @@ NSData * _Nullable TFZStdDecompressData(NSData * _Nonnull data) {
         }
 
         if (outBuffer.pos > 0) {
+            if (outBuffer.pos > kMaxZStdDecompressedSize || output.length > kMaxZStdDecompressedSize - outBuffer.pos) {
+                succeeded = NO;
+                break;
+            }
             [output appendBytes:chunk length:outBuffer.pos];
-        } else if (input.pos == previousPos && input.pos >= input.size && streamResult != 0) {
-            // No progress and frame not complete usually means truncated input.
-            succeeded = NO;
+        } else if (input.pos == previousPos) {
+            if (streamResult != 0 || input.pos < input.size) {
+                succeeded = NO;
+            }
             break;
         }
     }
@@ -518,6 +530,57 @@ NSArray<NSNumber *> * _Nonnull TFUtilFindDaemonPIDs(NSString * _Nonnull markerAr
     return matched;
 }
 
+static void TFUtilReapDetachedChildAsync(pid_t childPID) {
+    if (childPID <= 0) {
+        return;
+    }
+
+    static dispatch_queue_t reaperQueue = nil;
+    static NSMutableSet *activeSources = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        reaperQueue = dispatch_queue_create("wiki.qaq.TrollFools.daemonReaper", DISPATCH_QUEUE_SERIAL);
+        activeSources = [NSMutableSet set];
+    });
+
+    dispatch_async(reaperQueue, ^{
+        int status = 0;
+        pid_t reaped = waitpid(childPID, &status, WNOHANG);
+        if (reaped == childPID || (reaped == -1 && errno == ECHILD)) {
+            return;
+        }
+
+        dispatch_source_t source = dispatch_source_create(
+            DISPATCH_SOURCE_TYPE_PROC,
+            (uintptr_t)childPID,
+            DISPATCH_PROC_EXIT,
+            reaperQueue
+        );
+        if (!source) {
+            return;
+        }
+
+        [activeSources addObject:source];
+
+        dispatch_source_set_event_handler(source, ^{
+            int exitStatus = 0;
+            while (waitpid(childPID, &exitStatus, WNOHANG) == -1 && errno == EINTR) {
+            }
+            dispatch_source_cancel(source);
+        });
+        dispatch_source_set_cancel_handler(source, ^{
+            [activeSources removeObject:source];
+        });
+
+        dispatch_resume(source);
+
+        pid_t postReaped = waitpid(childPID, &status, WNOHANG);
+        if (postReaped == childPID || (postReaped == -1 && errno == ECHILD)) {
+            dispatch_source_cancel(source);
+        }
+    });
+}
+
 pid_t TFUtilSpawnDetachedDaemon(NSString * _Nonnull executablePath, NSArray<NSString *> * _Nonnull arguments) {
     const char *execCString = executablePath.fileSystemRepresentation;
     if (!execCString || execCString[0] == '\0') {
@@ -552,6 +615,13 @@ pid_t TFUtilSpawnDetachedDaemon(NSString * _Nonnull executablePath, NSArray<NSSt
 
     NSUInteger envCount = envDict.count;
     char **envp = (char **)calloc(envCount + 1, sizeof(char *));
+    if (!envp) {
+        for (NSUInteger i = 0; i <= argCount; i++) {
+            free(argv[i]);
+        }
+        free(argv);
+        return -1;
+    }
     NSUInteger envIdx = 0;
     for (NSString *key in envDict) {
         NSString *pair = [NSString stringWithFormat:@"%@=%@", key, envDict[key]];
@@ -567,14 +637,14 @@ pid_t TFUtilSpawnDetachedDaemon(NSString * _Nonnull executablePath, NSArray<NSSt
 
     posix_spawnattr_t attrs;
     posix_spawnattr_init(&attrs);
-    short flags = POSIX_SPAWN_SETSID;
+    short flags = POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT;
     posix_spawnattr_setflags(&attrs, flags);
 
     pid_t childPID = -1;
     int rc = posix_spawn(&childPID, execCString, &fileActions, &attrs, argv, envp);
     if (rc != 0) {
         // Retry without POSIX_SPAWN_SETSID if kernel/entitlement rejects the flag; daemon also calls setsid() itself.
-        posix_spawnattr_setflags(&attrs, 0);
+        posix_spawnattr_setflags(&attrs, POSIX_SPAWN_CLOEXEC_DEFAULT);
         rc = posix_spawn(&childPID, execCString, &fileActions, &attrs, argv, envp);
         if (rc != 0) {
             childPID = -1;
@@ -593,6 +663,10 @@ pid_t TFUtilSpawnDetachedDaemon(NSString * _Nonnull executablePath, NSArray<NSSt
         free(envp[i]);
     }
     free(envp);
+
+    if (childPID > 0) {
+        TFUtilReapDetachedChildAsync(childPID);
+    }
 
     return childPID;
 }

@@ -22,6 +22,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, weak) id <StripedTextTableViewControllerDelegate> delegate;
 
 - (instancetype)initWithPath:(NSString *)path;
+- (void)reloadWithPath:(NSString *)path;
 @property (nonatomic, copy, readonly) NSString *entryPath;
 
 @property (nonatomic, assign) BOOL autoReload;

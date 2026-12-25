@@ -12,6 +12,7 @@ struct FilterOptions: Hashable {
     var showPatchedOnly = false
 
     var isSearching: Bool { !searchKeyword.isEmpty }
+    var hasActiveFilters: Bool { isSearching || showPatchedOnly }
 
     mutating func reset() {
         searchKeyword = ""

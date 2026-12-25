@@ -185,21 +185,49 @@ public extension AuxiliaryExecute {
 
         // MARK: PREPARE FILE PIPE -
 
-        var pipestdout: [Int32] = [0, 0]
-        var pipestderr: [Int32] = [0, 0]
+        var pipestdout: [Int32] = [-1, -1]
+        var pipestderr: [Int32] = [-1, -1]
+
+        func closeAllPipes() {
+            for idx in 0 ..< 2 {
+                if pipestdout[idx] >= 0 {
+                    close(pipestdout[idx])
+                    pipestdout[idx] = -1
+                }
+                if pipestderr[idx] >= 0 {
+                    close(pipestderr[idx])
+                    pipestderr[idx] = -1
+                }
+            }
+        }
 
         let bufsiz = Int(exactly: BUFSIZ) ?? 65535
 
-        pipe(&pipestdout)
-        pipe(&pipestderr)
+        guard pipe(&pipestdout) == 0 else {
+            let reason = String(cString: strerror(errno))
+            let receipt = ExecuteReceipt.failure(error: .openFilePipeFailed, stderr: reason)
+            completionBlock?(receipt)
+            return
+        }
+        guard pipe(&pipestderr) == 0 else {
+            let reason = String(cString: strerror(errno))
+            closeAllPipes()
+            let receipt = ExecuteReceipt.failure(error: .openFilePipeFailed, stderr: reason)
+            completionBlock?(receipt)
+            return
+        }
 
         guard fcntl(pipestdout[0], F_SETFL, O_NONBLOCK) != -1 else {
-            let receipt = ExecuteReceipt.failure(error: .openFilePipeFailed)
+            let reason = String(cString: strerror(errno))
+            closeAllPipes()
+            let receipt = ExecuteReceipt.failure(error: .openFilePipeFailed, stderr: reason)
             completionBlock?(receipt)
             return
         }
         guard fcntl(pipestderr[0], F_SETFL, O_NONBLOCK) != -1 else {
-            let receipt = ExecuteReceipt.failure(error: .openFilePipeFailed)
+            let reason = String(cString: strerror(errno))
+            closeAllPipes()
+            let receipt = ExecuteReceipt.failure(error: .openFilePipeFailed, stderr: reason)
             completionBlock?(receipt)
             return
         }
@@ -266,7 +294,10 @@ public extension AuxiliaryExecute {
         var pid: pid_t = 0
         let spawnStatus = posix_spawn(&pid, command, &fileActions, &attrs, argv + [nil], realEnv + [nil])
         if spawnStatus != 0 {
-            let receipt = ExecuteReceipt.failure(error: .posixSpawnFailed)
+            closeAllPipes()
+            let reason = String(cString: strerror(spawnStatus))
+            DDLogError("posix_spawn failed for \(command): \(reason) (\(spawnStatus))", ddlog: ddlog)
+            let receipt = ExecuteReceipt.failure(error: .posixSpawnFailed, stderr: reason)
             completionBlock?(receipt)
             return
         }
@@ -277,8 +308,8 @@ public extension AuxiliaryExecute {
         close(pipestdout[1])
         close(pipestderr[1])
 
-        var stdoutStr = ""
-        var stderrStr = ""
+        var stdoutData = Data()
+        var stderrData = Data()
 
         // MARK: OUTPUT BRIDGE -
 
@@ -302,18 +333,17 @@ public extension AuxiliaryExecute {
             defer { buffer.deallocate() }
             let bytesRead = read(pipestdout[0], buffer, bufsiz)
             guard bytesRead > 0 else {
-                if bytesRead == -1, errno == EAGAIN {
+                if bytesRead == -1, errno == EAGAIN || errno == EINTR {
                     return
                 }
                 stdoutSource.cancel()
                 return
             }
 
-            let array = Array(UnsafeBufferPointer(start: buffer, count: bytesRead)) + [UInt8(0)]
-            array.withUnsafeBufferPointer { ptr in
-                let str = String(cString: unsafeBitCast(ptr.baseAddress, to: UnsafePointer<CChar>.self))
-                stdoutStr += str
-                stdoutBlock?(str)
+            stdoutData.append(buffer, count: bytesRead)
+            if let stdoutBlock {
+                let chunk = Data(bytes: buffer, count: bytesRead)
+                stdoutBlock(String(decoding: chunk, as: UTF8.self))
             }
         }
         stderrSource.setEventHandler {
@@ -322,18 +352,17 @@ public extension AuxiliaryExecute {
 
             let bytesRead = read(pipestderr[0], buffer, bufsiz)
             guard bytesRead > 0 else {
-                if bytesRead == -1, errno == EAGAIN {
+                if bytesRead == -1, errno == EAGAIN || errno == EINTR {
                     return
                 }
                 stderrSource.cancel()
                 return
             }
 
-            let array = Array(UnsafeBufferPointer(start: buffer, count: bytesRead)) + [UInt8(0)]
-            array.withUnsafeBufferPointer { ptr in
-                let str = String(cString: unsafeBitCast(ptr.baseAddress, to: UnsafePointer<CChar>.self))
-                stderrStr += str
-                stderrBlock?(str)
+            stderrData.append(buffer, count: bytesRead)
+            if let stderrBlock {
+                let chunk = Data(bytes: buffer, count: bytesRead)
+                stderrBlock(String(decoding: chunk, as: UTF8.self))
             }
         }
 
@@ -386,6 +415,9 @@ public extension AuxiliaryExecute {
 
                 terminationReason = .exit(exitCode)
             }
+
+            let stdoutStr = String(decoding: stdoutData, as: UTF8.self)
+            let stderrStr = String(decoding: stderrData, as: UTF8.self)
 
             // by using exactly method, we won't crash it!
             let receipt = ExecuteReceipt(

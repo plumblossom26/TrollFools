@@ -15,27 +15,37 @@ typealias Scope = AppListModel.Scope
 struct AppListView: View {
     enum ActiveSheet: Identifiable {
         case selector(URLIdentifiable)
-        case autoInject
+        case autoInject(App?)
 
         var id: String {
             switch self {
             case let .selector(url): return "selector-\(url.id)"
-            case .autoInject: return "autoInject"
+            case let .autoInject(app): return "autoInject-\(app?.bid ?? "all")"
             }
         }
     }
 
+    private struct OperationErrorAlert: Identifiable {
+        let id = UUID()
+        let message: String
+    }
+
     let isPad: Bool = UIDevice.current.userInterfaceIdiom == .pad
+
+    @Binding var deferredOpenURL: URL?
 
     @StateObject var searchViewModel = AppListSearchModel()
     @EnvironmentObject var appList: AppListModel
     @Environment(\.verticalSizeClass) var verticalSizeClass
+    @Environment(\.presentationMode) var presentationMode
 
     @State var activeSheet: ActiveSheet? = nil
     @State var selectedIndex: String? = nil
 
     @State var isWarningPresented = false
     @State var temporaryOpenedURL: URLIdentifiable? = nil
+    @State var pendingOpenedURL: URLIdentifiable? = nil
+    @State private var operationError: OperationErrorAlert? = nil
 
     @State var latestVersionString: String?
 
@@ -45,12 +55,49 @@ struct AppListView: View {
     @AppStorage("isWarningHidden")
     var isWarningHidden: Bool = false
 
+    init(deferredOpenURL: Binding<URL?> = .constant(nil)) {
+        _deferredOpenURL = deferredOpenURL
+    }
+
     var shouldShowAdvertisement: Bool {
         !isAdvertisementHidden &&
             !appList.filter.isSearching &&
             !appList.filter.showPatchedOnly &&
             !appList.isRebuildNeeded &&
             !appList.isSelectorMode
+    }
+
+    var shouldShowRebuildBanner: Bool {
+        AppListModel.hasTrollStore && appList.isRebuildNeeded
+    }
+
+    var shouldShowUpgradeBanner: Bool {
+        !appList.isSelectorMode && appList.activeScope == .all && latestVersionString != nil
+    }
+
+    var topSectionFooterText: String {
+        guard !appList.filter.isSearching && !appList.filter.showPatchedOnly && !appList.isRebuildNeeded else {
+            return ""
+        }
+        if appList.activeScope == .system {
+            return NSLocalizedString("Only removable system applications are eligible and listed.", comment: "")
+        }
+        if appList.activeScope != .troll && appList.unsupportedCount > 0 {
+            return String(format: NSLocalizedString("And %d more unsupported user applications.", comment: ""), appList.unsupportedCount)
+        }
+        return ""
+    }
+
+    var shouldShowTopSection: Bool {
+        shouldShowRebuildBanner || shouldShowUpgradeBanner || !topSectionFooterText.isEmpty
+    }
+
+    var scrollerIndexes: [String] {
+        var keys = appList.activeScopeApps.keys.elements
+        if !appList.favoriteApps.isEmpty {
+            keys.insert("★", at: 0)
+        }
+        return keys
     }
 
     var appString: String {
@@ -84,11 +131,13 @@ struct AppListView: View {
                     presenting: temporaryOpenedURL
                 ) { result in
                     Button {
+                        temporaryOpenedURL = nil
                         activeSheet = .selector(result)
                     } label: {
                         Text(NSLocalizedString("Continue", comment: ""))
                     }
                     Button(role: .destructive) {
+                        temporaryOpenedURL = nil
                         activeSheet = .selector(result)
                         isWarningHidden = true
                     } label: {
@@ -105,48 +154,60 @@ struct AppListView: View {
                 }
         } else {
             content
+                .alert(item: $temporaryOpenedURL) { result in
+                    Alert(
+                        title: Text(NSLocalizedString("Notice", comment: "")),
+                        message: Text(OptionView.warningMessage([result.url])),
+                        primaryButton: .default(Text(NSLocalizedString("Continue", comment: ""))) {
+                            activeSheet = .selector(result)
+                        },
+                        secondaryButton: .cancel(Text(NSLocalizedString("Cancel", comment: "")))
+                    )
+                }
         }
     }
 
     var content: some View {
-        ZStack(alignment: .top) {
+        ZStack(alignment: .bottom) {
             styledNavigationView
-                .sheet(item: $activeSheet) { sheet in
+                .alert(item: $operationError) { errorAlert in
+                    Alert(
+                        title: Text(NSLocalizedString("Error", comment: "")),
+                        message: Text(errorAlert.message),
+                        dismissButton: .default(Text(NSLocalizedString("Done", comment: "")))
+                    )
+                }
+                .sheet(item: $activeSheet, onDismiss: {
+                    if let pending = pendingOpenedURL {
+                        pendingOpenedURL = nil
+                        DispatchQueue.main.async {
+                            presentIncomingURL(pending)
+                        }
+                    }
+                }) { sheet in
                     switch sheet {
                     case let .selector(urlWrapper):
-                        AppListView()
-                            .environmentObject(AppListModel(selectorURL: urlWrapper.url))
-                    case .autoInject:
-                        AutoInjectView()
+                        SelectorAppListSheet(selectorURL: urlWrapper.url)
+                    case let .autoInject(focusApp):
+                        AutoInjectView(focusApp: focusApp)
                             .environmentObject(appList)
                     }
                 }
                 .onOpenURL { url in
-                    if AutoInjectManager.shared.handleIncomingURL(url) {
-                        return
-                    }
-
-                    let ext = url.pathExtension.lowercased()
-                    guard url.isFileURL,
-                          ext == "dylib" || ext == "deb" || ext == "zip"
-                    else {
-                        return
-                    }
-
-                    AutoInjectManager.shared.captureBookmarks(for: [url])
-                    let urlIdent = URLIdentifiable(url: preprocessURL(url))
-                    if #available(iOS 15, *) {
-                        if !isWarningHidden && ext == "deb" {
-                            temporaryOpenedURL = urlIdent
-                            isWarningPresented = true
-                            return
-                        }
-                    }
-
-                    activeSheet = .selector(urlIdent)
+                    guard !appList.isSelectorMode else { return }
+                    handleIncomingURL(url)
                 }
                 .onAppear {
                     Self.scopeChangeFeedback.prepare()
+                    guard !appList.isSelectorMode else { return }
+
+                    if let pendingURL = deferredOpenURL {
+                        deferredOpenURL = nil
+                        DispatchQueue.main.async {
+                            handleIncomingURL(pendingURL)
+                        }
+                    }
+
                     if Double.random(in: 0 ..< 1) < 0.1 {
                         isAdvertisementHidden = false
                     }
@@ -162,6 +223,7 @@ struct AppListView: View {
 
             if !appList.isSelectorMode {
                 AutoInjectRootBannerOverlay()
+                    .padding(.bottom, 12)
                     .zIndex(20)
             }
         }
@@ -169,41 +231,47 @@ struct AppListView: View {
 
     @ViewBuilder
     var styledNavigationView: some View {
-        if isPad {
+        if isPad && !appList.isSelectorMode {
             navigationView
-                .navigationViewStyle(.automatic)
+                .navigationViewStyle(DefaultNavigationViewStyle())
         } else {
             navigationView
-                .navigationViewStyle(.stack)
+                .navigationViewStyle(StackNavigationViewStyle())
         }
     }
 
     var navigationView: some View {
         NavigationView {
             ScrollViewReader { reader in
-                ZStack {
-                    refreshableListView
-
-                    if verticalSizeClass == .regular && appList.activeScopeApps.keys.count > 1 {
-                        IndexableScroller(
-                            indexes: appList.activeScopeApps.keys.elements,
-                            currentIndex: $selectedIndex
-                        )
+                refreshableListView
+                    .overlay(
+                        Group {
+                            if verticalSizeClass == .regular && scrollerIndexes.count > 1 {
+                                IndexableScroller(
+                                    indexes: scrollerIndexes,
+                                    currentIndex: $selectedIndex
+                                )
+                                .padding(.trailing, 2)
+                                .accessibilityHidden(true)
+                            }
+                        },
+                        alignment: .trailing
+                    )
+                    .overlay(
+                        ScopeSwipeAnchor { delta in
+                            shiftScope(by: delta)
+                        }
+                        .allowsHitTesting(false)
                         .accessibilityHidden(true)
+                    )
+                    .onChange(of: selectedIndex) { index in
+                        guard let index else { return }
+                        if index == "★" {
+                            reader.scrollTo("AppSection-Favorites", anchor: .top)
+                        } else {
+                            reader.scrollTo("AppSection-\(index)", anchor: .top)
+                        }
                     }
-                }
-                .overlay(
-                    ScopeSwipeAnchor { delta in
-                        shiftScope(by: delta)
-                    }
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                )
-                .onChange(of: selectedIndex) { index in
-                    if let index {
-                        reader.scrollTo("AppSection-\(index)", anchor: .center)
-                    }
-                }
             }
 
             // Detail view shown when nothing has been selected
@@ -218,22 +286,23 @@ struct AppListView: View {
         if #available(iOS 15, *) {
             searchableListView
                 .refreshable {
-                    appList.reload()
+                    await appList.reloadAsync(resetRebuildNeeded: true)
                 }
         } else {
             searchableListView
-                .introspect(.list, on: .iOS(.v14)) { tableView in
+                .introspect(.list, on: .iOS(.v14)) { [weak appList] tableView in
                     if tableView.refreshControl == nil {
-                        tableView.refreshControl = {
-                            let refreshControl = UIRefreshControl()
-                            refreshControl.addAction(UIAction { action in
-                                appList.reload()
-                                if let control = action.sender as? UIRefreshControl {
-                                    control.endRefreshing()
-                                }
-                            }, for: .valueChanged)
-                            return refreshControl
-                        }()
+                        let refreshControl = UIRefreshControl()
+                        refreshControl.addAction(UIAction { [weak appList] action in
+                            guard let appList else {
+                                (action.sender as? UIRefreshControl)?.endRefreshing()
+                                return
+                            }
+                            appList.reload(resetRebuildNeeded: true) {
+                                (action.sender as? UIRefreshControl)?.endRefreshing()
+                            }
+                        }, for: .valueChanged)
+                        tableView.refreshControl = refreshControl
                     }
                 }
         }
@@ -246,123 +315,146 @@ struct AppListView: View {
                     reloadSearchBarPlaceholder(searchBar, showPatchedOnly: showPatchedOnly)
                 }
             }
-            .onReceive(searchViewModel.$searchKeyword) {
-                appList.filter.searchKeyword = $0
+            .onReceive(searchViewModel.$searchKeyword) { keyword in
+                if appList.filter.searchKeyword != keyword {
+                    appList.filter.searchKeyword = keyword
+                }
             }
-            .onReceive(searchViewModel.$searchScopeIndex) {
-                let scope = Scope(rawValue: $0) ?? .all
+            .onReceive(searchViewModel.$searchScopeIndex) { index in
+                let scope = Scope(rawValue: index) ?? .all
                 if appList.activeScope != scope {
                     appList.activeScope = scope
                 }
             }
             .introspect(.viewController, on: .iOS(.v14, .v15, .v16, .v17, .v18)) { viewController in
-                viewController.navigationItem.hidesSearchBarWhenScrolling = true
-                if searchViewModel.searchController == nil {
-                    viewController.navigationItem.searchController = {
-                        let searchController = UISearchController(searchResultsController: nil)
-                        searchController.searchResultsUpdater = searchViewModel
-                        searchController.obscuresBackgroundDuringPresentation = false
-                        searchController.hidesNavigationBarDuringPresentation = true
-                        searchController.automaticallyShowsScopeBar = false
+                viewController.navigationItem.hidesSearchBarWhenScrolling = !appList.isSelectorMode
+                if searchViewModel.searchController == nil || viewController.navigationItem.searchController == nil {
+                    let searchController = searchViewModel.searchController ?? {
+                        let controller = UISearchController(searchResultsController: nil)
+                        controller.searchResultsUpdater = searchViewModel
+                        controller.obscuresBackgroundDuringPresentation = false
+                        controller.hidesNavigationBarDuringPresentation = true
+                        controller.automaticallyShowsScopeBar = false
                         if #available(iOS 16, *) {
-                            searchController.scopeBarActivation = .manual
+                            controller.scopeBarActivation = .manual
                         }
-                        setupSearchBar(searchController: searchController)
-                        return searchController
+                        setupSearchBar(searchController: controller)
+                        return controller
                     }()
-                    searchViewModel.searchController = viewController.navigationItem.searchController
+                    viewController.navigationItem.searchController = searchController
+                    searchViewModel.searchController = searchController
                 }
             }
     }
 
     var listView: some View {
-        List {
-            topSection
-
-            favoritesSection
-
-            if #available(iOS 15, *) {
-                if appList.activeScope == .all && shouldShowAdvertisement {
-                    advertisementSection
+        applyToolbar(to:
+            List {
+                if shouldShowTopSection {
+                    topSection
                 }
-            }
 
-            appSections
-        }
-        .animation(.easeOut, value: combines(
-            appList.isRebuildNeeded,
-            appList.filter,
-            appList.unsupportedCount,
-            shouldShowAdvertisement,
-            appList.favoriteBids
-        ))
-        .listStyle(.insetGrouped)
-        .navigationTitle(appList.isSelectorMode ?
-            NSLocalizedString("Select Application to Inject", comment: "") :
-            NSLocalizedString("TrollFools", comment: "")
+                favoritesSection
+
+                if #available(iOS 15, *) {
+                    if appList.activeScope == .all && shouldShowAdvertisement {
+                        advertisementSection
+                    }
+                }
+
+                appSections
+            }
+            .animation(.easeOut, value: combines(
+                appList.isRebuildNeeded,
+                appList.filter,
+                appList.unsupportedCount,
+                shouldShowAdvertisement,
+                appList.favoriteBids
+            ))
+            .listStyle(.insetGrouped)
+            .navigationTitle(appList.isSelectorMode ?
+                NSLocalizedString("Select Application to Inject", comment: "") :
+                NSLocalizedString("TrollFools", comment: "")
+            )
+            .navigationBarTitleDisplayMode((AppListModel.isLegacyDevice || appList.isSelectorMode) ? .inline : .automatic)
         )
-        .navigationBarTitleDisplayMode((AppListModel.isLegacyDevice || appList.isSelectorMode) ? .inline : .automatic)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                if appList.isSelectorMode, let selectorURL = appList.selectorURL {
-                    VStack {
-                        Text(selectorURL.lastPathComponent).font(.headline)
-                        Text(NSLocalizedString("Select Application to Inject", comment: "")).font(.caption)
+    }
+
+    @ViewBuilder
+    private func applyToolbar<Content: View>(to view: Content) -> some View {
+        if appList.isSelectorMode {
+            view.toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button(NSLocalizedString("Cancel", comment: "")) {
+                        presentationMode.wrappedValue.dismiss()
                     }
+                }
+                ToolbarItem(placement: .principal) {
+                    if let selectorURL = appList.selectorURL {
+                        VStack(spacing: 1) {
+                            Text(selectorURL.lastPathComponent)
+                                .font(.headline)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Text(NSLocalizedString("Select Application to Inject", comment: ""))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    patchedFilterButton
                 }
             }
-            ToolbarItemGroup(placement: .navigationBarTrailing) {
-                if !appList.isSelectorMode {
-                    QuickInjectToolbarButton {
-                        activeSheet = .autoInject
-                    }
+        } else {
+            view.toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    AppIconMenuButton()
                 }
 
-                Button {
-                    appList.filter.showPatchedOnly.toggle()
-                } label: {
-                    if #available(iOS 15, *) {
-                        Image(systemName: appList.filter.showPatchedOnly
-                            ? "line.3.horizontal.decrease.circle.fill"
-                            : "line.3.horizontal.decrease.circle")
-                    } else {
-                        Image(systemName: appList.filter.showPatchedOnly
-                            ? "eject.circle.fill"
-                            : "eject.circle")
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    QuickInjectToolbarButton {
+                        activeSheet = .autoInject(nil)
                     }
+
+                    patchedFilterButton
                 }
-                .accessibilityLabel(NSLocalizedString("Show Patched Only", comment: ""))
             }
         }
     }
 
+    var patchedFilterButton: some View {
+        Button {
+            appList.filter.showPatchedOnly.toggle()
+        } label: {
+            if #available(iOS 15, *) {
+                Image(systemName: appList.filter.showPatchedOnly
+                    ? "line.3.horizontal.decrease.circle.fill"
+                    : "line.3.horizontal.decrease.circle")
+            } else {
+                Image(systemName: appList.filter.showPatchedOnly
+                    ? "line.horizontal.3.decrease.circle.fill"
+                    : "line.horizontal.3.decrease.circle")
+            }
+        }
+        .accessibilityLabel(NSLocalizedString("Show Patched Only", comment: ""))
+    }
+
     var topSection: some View {
         Section {
-            if AppListModel.hasTrollStore && appList.isRebuildNeeded {
+            if shouldShowRebuildBanner {
                 rebuildButton
                     .transition(.opacity)
             }
-        } header: {
-            if AppListModel.hasTrollStore && appList.isRebuildNeeded {
-                Text("")
+            if shouldShowUpgradeBanner {
+                upgradeButton
+                    .transition(.opacity)
             }
         } footer: {
-            VStack(alignment: .leading, spacing: 8) {
-                if appList.activeScope == .all && latestVersionString != nil {
-                    upgradeButton
-                        .transition(.opacity)
-                }
-
-                if !appList.filter.isSearching && !appList.filter.showPatchedOnly && !appList.isRebuildNeeded {
-                    paddedHeaderFooterText(
-                        appList.activeScope == .system
-                            ? NSLocalizedString("Only removable system applications are eligible and listed.", comment: "")
-                            : (appList.activeScope != .troll && appList.unsupportedCount > 0
-                                ? String(format: NSLocalizedString("And %d more unsupported user applications.", comment: ""), appList.unsupportedCount)
-                                : "")
-                    )
+            if !topSectionFooterText.isEmpty {
+                paddedHeaderFooterText(topSectionFooterText)
                     .transition(.opacity)
-                }
             }
         }
         .id("TopSection")
@@ -397,8 +489,29 @@ struct AppListView: View {
         Button {
             CheckUpdateManager.shared.executeUpgrade()
         } label: {
-            Text(String(format: NSLocalizedString("New version %@ available!", comment: ""), latestVersionString ?? "(null)"))
-                .font(.footnote)
+            HStack(spacing: 12) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.title2)
+                    .foregroundColor(.accentColor)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(String(format: NSLocalizedString("New version %@ available!", comment: ""), latestVersionString ?? ""))
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.primary)
+
+                    Text(NSLocalizedString("Tap to download and install the update.", comment: ""))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.secondary)
+            }
+            .padding(.vertical, 4)
         }
     }
 
@@ -411,21 +524,158 @@ struct AppListView: View {
                         .id("FavoriteApp-\(app.bid)")
                 }
             } header: {
-                paddedHeaderFooterText(NSLocalizedString("Favorites", comment: ""))
-                    .textCase(.none)
+                paddedHeaderFooterText(
+                    selectedIndex == "★"
+                        ? "→ \(NSLocalizedString("Favorites", comment: ""))"
+                        : NSLocalizedString("Favorites", comment: "")
+                )
+                .textCase(.none)
             }
             .id("AppSection-Favorites")
         }
     }
 
+    @ViewBuilder
     var appSections: some View {
-        ForEach(appList.activeScopeApps.isEmpty ? ["_"] : Array(appList.activeScopeApps.keys), id: \.self) { sectionKey in
-            appSection(forKey: sectionKey)
+        if appList.activeScopeApps.isEmpty {
+            emptyStateSection
+        } else {
+            ForEach(Array(appList.activeScopeApps.keys), id: \.self) { sectionKey in
+                appSection(forKey: sectionKey)
+            }
         }
     }
 
+    var emptyStateSection: some View {
+        Section {
+            emptyStateContent
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 28)
+        } footer: {
+            if !appList.isSelectorMode && !appList.filter.isSearching {
+                footer
+            }
+        }
+        .id("AppSection-Empty")
+    }
+
+    @ViewBuilder
+    var emptyStateContent: some View {
+        if appList.isLoading && appList.allApplications.isEmpty {
+            VStack(spacing: 12) {
+                ProgressView()
+                    .progressViewStyle(CircularProgressViewStyle())
+                Text(NSLocalizedString("Loading Applications…", comment: ""))
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+            }
+        } else if appList.filter.isSearching {
+            VStack(spacing: 10) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 32, weight: .light))
+                    .foregroundColor(.secondary)
+
+                Text(NSLocalizedString("No Matching Applications", comment: ""))
+                    .font(.headline)
+                    .foregroundColor(.primary)
+
+                Text(String(format: NSLocalizedString("No applications match “%@”.", comment: ""), appList.filter.searchKeyword))
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+
+                Button {
+                    clearFilters()
+                } label: {
+                    Text(NSLocalizedString("Clear Filters", comment: ""))
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(Color.accentColor))
+                }
+                .buttonStyle(BorderlessButtonStyle())
+                .padding(.top, 4)
+            }
+            .padding(.horizontal, 12)
+        } else if appList.filter.showPatchedOnly {
+            VStack(spacing: 10) {
+                Image(systemName: "bandage")
+                    .font(.system(size: 32, weight: .light))
+                    .foregroundColor(.secondary)
+
+                Text(NSLocalizedString("No Patched Applications", comment: ""))
+                    .font(.headline)
+                    .foregroundColor(.primary)
+
+                Text(NSLocalizedString("No applications in this tab have injected plug-ins.", comment: ""))
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+
+                Button {
+                    appList.filter.showPatchedOnly = false
+                } label: {
+                    Text(NSLocalizedString("Show All", comment: ""))
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(Color.accentColor))
+                }
+                .buttonStyle(BorderlessButtonStyle())
+                .padding(.top, 4)
+            }
+            .padding(.horizontal, 12)
+        } else if appList.activeScope != .all {
+            VStack(spacing: 10) {
+                Image(systemName: "tray")
+                    .font(.system(size: 32, weight: .light))
+                    .foregroundColor(.secondary)
+
+                Text(NSLocalizedString("No Applications", comment: ""))
+                    .font(.headline)
+                    .foregroundColor(.primary)
+
+                Text(String(format: NSLocalizedString("No eligible applications found in %@.", comment: ""), appList.activeScope.localizedName))
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+
+                Button {
+                    switchToScope(.all)
+                } label: {
+                    Text(NSLocalizedString("Show All", comment: ""))
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(Color.accentColor))
+                }
+                .buttonStyle(BorderlessButtonStyle())
+                .padding(.top, 4)
+            }
+            .padding(.horizontal, 12)
+        } else {
+            VStack(spacing: 10) {
+                Image(systemName: "tray")
+                    .font(.system(size: 32, weight: .light))
+                    .foregroundColor(.secondary)
+
+                Text(NSLocalizedString("No Applications", comment: ""))
+                    .font(.headline)
+                    .foregroundColor(.primary)
+            }
+            .padding(.horizontal, 12)
+        }
+    }
+
+    @ViewBuilder
     func appNavigationLink(_ app: App) -> some View {
-        NavigationLink {
+        let link = NavigationLink {
             if appList.isSelectorMode, let selectorURL = appList.selectorURL {
                 InjectEntryView(app, urlList: [selectorURL])
             } else {
@@ -433,11 +683,71 @@ struct AppListView: View {
             }
         } label: {
             if #available(iOS 16, *) {
-                AppListCell(app: app)
+                AppListCell(
+                    app: app,
+                    onQuickInject: { presentQuickInjectSheet(for: $0) },
+                    onError: { presentOperationError($0) }
+                )
             } else {
-                AppListCell(app: app)
-                    .padding(.vertical, 4)
+                AppListCell(
+                    app: app,
+                    onQuickInject: { presentQuickInjectSheet(for: $0) },
+                    onError: { presentOperationError($0) }
+                )
+                .padding(.vertical, 4)
             }
+        }
+
+        if #available(iOS 15, *) {
+            let isFav = appList.isFavorite(app.bid)
+            link
+                .swipeActions(edge: .trailing, allowsFullSwipe: appList.isSelectorMode) {
+                    if !appList.isSelectorMode {
+                        Button {
+                            AutoInjectManager.shared.openApplication(bundleID: app.bid)
+                        } label: {
+                            Label(NSLocalizedString("Open App", comment: ""), systemImage: "arrow.up.forward.app")
+                        }
+                        .tint(.blue)
+                    }
+
+                    Button {
+                        appList.toggleFavorite(app.bid)
+                    } label: {
+                        if isFav {
+                            Label(NSLocalizedString("Remove from Favorites", comment: ""), systemImage: "star.slash")
+                        } else {
+                            Label(NSLocalizedString("Add to Favorites", comment: ""), systemImage: "star.fill")
+                        }
+                    }
+                    .tint(isFav ? .gray : .orange)
+                }
+        } else {
+            link
+        }
+    }
+
+    private func presentQuickInjectSheet(for app: App) {
+        activeSheet = .autoInject(app)
+    }
+
+    private func presentOperationError(_ error: Error) {
+        operationError = OperationErrorAlert(message: error.localizedDescription)
+    }
+
+    private func clearFilters() {
+        searchViewModel.clearSearch()
+        appList.filter.reset()
+    }
+
+    private func switchToScope(_ scope: Scope) {
+        let index = scope.rawValue
+        applyScopeButtonIndex(index)
+        if searchViewModel.searchScopeIndex != index {
+            searchViewModel.searchScopeIndex = index
+        }
+        if appList.activeScope != scope {
+            appList.activeScope = scope
         }
     }
 
@@ -448,14 +758,9 @@ struct AppListView: View {
                     .id("App-\(app.bid)")
             }
         } header: {
-            if sectionKey == "_" {
-                paddedHeaderFooterText(NSLocalizedString("No Applications", comment: ""))
-                    .textCase(.none)
-            } else {
-                paddedHeaderFooterText(sectionKey == selectedIndex ? "→ \(sectionKey)" : sectionKey)
-            }
+            paddedHeaderFooterText(sectionKey == selectedIndex ? "→ \(sectionKey)" : sectionKey)
         } footer: {
-            if (sectionKey == "_" || sectionKey == appList.activeScopeApps.keys.last) && !appList.isSelectorMode && !appList.filter.isSearching {
+            if sectionKey == appList.activeScopeApps.keys.last && !appList.isSelectorMode && !appList.filter.isSearching {
                 footer
             }
         }
@@ -476,6 +781,13 @@ struct AppListView: View {
                 }
             }
             .foregroundColor(.primary)
+            .contextMenu {
+                Button {
+                    isAdvertisementHidden = true
+                } label: {
+                    Label(NSLocalizedString("Hide", comment: ""), systemImage: "eye.slash")
+                }
+            }
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 Button {
                     isAdvertisementHidden = true
@@ -514,7 +826,9 @@ struct AppListView: View {
                 .font(.footnote)
 
             Button {
-                UIApplication.shared.open(URL(string: "https://github.com/Lessica/TrollFools")!)
+                if let repoURL = URL(string: "https://github.com/Lessica/TrollFools") {
+                    UIApplication.shared.open(repoURL)
+                }
             } label: {
                 Text(NSLocalizedString("Source Code", comment: ""))
                     .font(.footnote)
@@ -522,26 +836,97 @@ struct AppListView: View {
         }
     }
 
+    private func handleIncomingURL(_ url: URL) {
+        if AutoInjectManager.shared.handleIncomingURL(url) {
+            return
+        }
+
+        let ext = url.pathExtension.lowercased()
+        guard url.isFileURL,
+              ext == "dylib" || ext == "deb" || ext == "zip"
+        else {
+            return
+        }
+
+        AutoInjectManager.shared.captureBookmarks(for: [url])
+        let urlIdent = URLIdentifiable(url: preprocessURL(url))
+
+        if activeSheet != nil {
+            pendingOpenedURL = urlIdent
+            activeSheet = nil
+            return
+        }
+
+        presentIncomingURL(urlIdent)
+    }
+
+    private func presentIncomingURL(_ urlIdent: URLIdentifiable) {
+        let ext = urlIdent.url.pathExtension.lowercased()
+        if !isWarningHidden && ext == "deb" {
+            temporaryOpenedURL = urlIdent
+            if #available(iOS 15, *) {
+                isWarningPresented = true
+            }
+            return
+        }
+
+        activeSheet = .selector(urlIdent)
+    }
+
     private func preprocessURL(_ url: URL) -> URL {
         let isInbox = url.path.contains("/Documents/Inbox/")
         guard isInbox else {
             return url
         }
-        let fileNameNoExt = url.deletingPathExtension().lastPathComponent
-        let fileNameComps = fileNameNoExt.components(separatedBy: CharacterSet(charactersIn: "._- "))
-        guard let lastComp = fileNameComps.last, fileNameComps.count > 1, lastComp.rangeOfCharacter(from: CharacterSet.decimalDigits.inverted) == nil else {
-            return url
-        }
-        let newURL = url.deletingLastPathComponent()
-            .appendingPathComponent(String(fileNameNoExt.prefix(fileNameNoExt.count - lastComp.count - 1)))
-            .appendingPathExtension(url.pathExtension)
+
+        let ext = url.pathExtension
+        let originalStem = url.deletingPathExtension().lastPathComponent
+        let cleanedStem = Self.stripInboxDuplicateSuffix(from: originalStem)
+        let targetFileName = ext.isEmpty ? cleanedStem : "\(cleanedStem).\(ext)"
+
+        let stagingDirectory = InjectorV3.temporaryRoot
+            .appendingPathComponent("OpenedFiles", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let destinationURL = stagingDirectory.appendingPathComponent(targetFileName)
+
         do {
-            try? FileManager.default.removeItem(at: newURL)
-            try FileManager.default.copyItem(at: url, to: newURL)
-            return newURL
+            try FileManager.default.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: url, to: destinationURL)
+            try? FileManager.default.removeItem(at: url)
+            return destinationURL
         } catch {
+            try? FileManager.default.removeItem(at: stagingDirectory)
             return url
         }
+    }
+
+    private static func stripInboxDuplicateSuffix(from stem: String) -> String {
+        guard let separatorIndex = stem.lastIndex(where: { $0 == " " || $0 == "-" }) else {
+            return stem
+        }
+        let prefix = String(stem[..<separatorIndex])
+        let suffixStart = stem.index(after: separatorIndex)
+        let suffix = String(stem[suffixStart...])
+
+        guard !prefix.isEmpty,
+              !suffix.isEmpty,
+              suffix.count <= 3,
+              suffix.first != "0",
+              suffix.unicodeScalars.allSatisfy({ CharacterSet.decimalDigits.contains($0) }),
+              let duplicateNumber = Int(suffix),
+              duplicateNumber >= 2
+        else {
+            return stem
+        }
+
+        // Preserve legitimately versioned Debian/semver revisions such as "MyTweak_1.2.3-2".
+        if stem[separatorIndex] == "-",
+           prefix.range(of: #"\d+\.\d+$"#, options: .regularExpression) != nil
+        {
+            return stem
+        }
+
+        return prefix
     }
 
     private func setupSearchBar(searchController: UISearchController) {
@@ -623,6 +1008,48 @@ struct URLIdentifiable: Identifiable {
     var id: String { url.absoluteString }
 }
 
+private struct SelectorAppListSheet: View {
+    @StateObject private var selectorModel: AppListModel
+
+    init(selectorURL: URL) {
+        _selectorModel = StateObject(wrappedValue: AppListModel(selectorURL: selectorURL))
+    }
+
+    var body: some View {
+        AppListView()
+            .environmentObject(selectorModel)
+    }
+}
+
+private struct AppIconMenuButton: View {
+    @AppStorage(AppIconManager.storageKey) private var iconModeRaw: String = AppIconMode.auto.rawValue
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var currentMode: AppIconMode {
+        AppIconMode(rawValue: iconModeRaw) ?? .auto
+    }
+
+    var body: some View {
+        Menu {
+            ForEach(AppIconMode.allCases) { mode in
+                Button {
+                    iconModeRaw = mode.rawValue
+                    AppIconManager.sync(mode: mode, colorScheme: colorScheme)
+                } label: {
+                    if currentMode == mode {
+                        Label(mode.localizedTitle, systemImage: "checkmark")
+                    } else {
+                        Label(mode.localizedTitle, systemImage: mode.systemImage)
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: currentMode.systemImage)
+        }
+        .accessibilityLabel(NSLocalizedString("App Icon", comment: ""))
+    }
+}
+
 private struct QuickInjectToolbarButton: View {
     let action: () -> Void
     @ObservedObject private var autoInjectManager = AutoInjectManager.shared
@@ -633,7 +1060,13 @@ private struct QuickInjectToolbarButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: isActive ? "bolt.circle.fill" : "bolt.circle")
+            if isActive {
+                ProgressView()
+                    .progressViewStyle(CircularProgressViewStyle())
+                    .scaleEffect(0.85)
+            } else {
+                Image(systemName: "bolt.circle")
+            }
         }
         .accessibilityLabel(NSLocalizedString("Quick Inject", comment: ""))
     }
@@ -659,7 +1092,7 @@ private struct AutoInjectRootBannerOverlay: View {
                         autoInjectManager.dismissBanner()
                     }
                 )
-                .transition(.move(edge: .top).combined(with: .opacity))
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.easeInOut(duration: 0.2), value: autoInjectManager.activeBanner?.id)
@@ -678,6 +1111,7 @@ private final class ScopeSwipeGestureRecognizer: UIGestureRecognizer {
     private var startTimestamp: TimeInterval = 0
     private var previousPoint: CGPoint = .zero
     private var previousTimestamp: TimeInterval = 0
+    private var startedInTrailingSwipeZone = false
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         let touchCount = Self.activeTouchCount(in: event, fallback: touches.count)
@@ -686,11 +1120,17 @@ private final class ScopeSwipeGestureRecognizer: UIGestureRecognizer {
             failOrCancel()
             return
         }
+        if let scrollView = view as? UIScrollView,
+           ScopeSwipeAnchor.Coordinator.isShowingRowActions(scrollView) {
+            state = .failed
+            return
+        }
         let localPoint = touch.location(in: view)
         if Self.leadingDistance(of: localPoint, in: view) < 28 {
             state = .failed
             return
         }
+        startedInTrailingSwipeZone = Self.trailingDistance(of: localPoint, in: view) < 72
         // Measure in window coordinates so scrollView contentOffset changes
         // (deceleration, bounce, or list height changes) never corrupt translation.y.
         let point = touch.location(in: Self.coordinateView(for: view))
@@ -723,6 +1163,16 @@ private final class ScopeSwipeGestureRecognizer: UIGestureRecognizer {
 
         switch state {
         case .possible:
+            // Protect trailing-edge leftward swipes so cell swipe actions (Star / Open App)
+            // open smoothly without conflicting with full-screen scope switching.
+            if startedInTrailingSwipeZone {
+                let isRTL = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+                let draggingTowardLeading = isRTL ? translation.x > 2 : translation.x < -2
+                if draggingTowardLeading {
+                    state = .failed
+                    return
+                }
+            }
             // A clearly vertical drag belongs to the list. Allow a slight thumb arc
             // on quick consecutive horizontal swipes before giving up.
             if abs(translation.y) > 20, abs(translation.y) > abs(translation.x) * 1.25 {
@@ -780,6 +1230,7 @@ private final class ScopeSwipeGestureRecognizer: UIGestureRecognizer {
         startTimestamp = 0
         previousPoint = .zero
         previousTimestamp = 0
+        startedInTrailingSwipeZone = false
     }
 
     /// The list pan must not block a scope swipe, and a scope swipe must not block scrolling.
@@ -789,6 +1240,7 @@ private final class ScopeSwipeGestureRecognizer: UIGestureRecognizer {
 
     override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool {
         Self.shouldCancelRowTap(preventedGestureRecognizer)
+            || Self.isSwipeActionGesture(preventedGestureRecognizer)
     }
 
     /// Same threshold the scope change uses. Recognition cancels the row touch,
@@ -796,14 +1248,21 @@ private final class ScopeSwipeGestureRecognizer: UIGestureRecognizer {
     fileprivate static func qualifies(translation: CGPoint, velocity: CGPoint) -> Bool {
         let horizontal = abs(translation.x) > abs(translation.y) * 1.25
         let distanceReached = abs(translation.x) > 32
-            || (abs(translation.x) > 16 && abs(velocity.x) > 420 && abs(velocity.x) > abs(velocity.y))
-        return horizontal && distanceReached
+        let flickReached = abs(translation.x) > 16
+            && abs(velocity.x) > 380
+            && abs(velocity.x) > abs(velocity.y)
+        return horizontal && (distanceReached || flickReached)
     }
 
     fileprivate static func shouldCancelRowTap(_ recognizer: UIGestureRecognizer) -> Bool {
         if recognizer is UITapGestureRecognizer { return true }
         let typeName = NSStringFromClass(type(of: recognizer))
         return typeName.contains("Tap") || typeName.contains("Click")
+    }
+
+    fileprivate static func isSwipeActionGesture(_ recognizer: UIGestureRecognizer) -> Bool {
+        let typeName = NSStringFromClass(type(of: recognizer))
+        return typeName.contains("SwipeAction")
     }
 
     private func failOrCancel() {
@@ -832,6 +1291,13 @@ private final class ScopeSwipeGestureRecognizer: UIGestureRecognizer {
         return view.effectiveUserInterfaceLayoutDirection == .rightToLeft
             ? view.bounds.width - localX
             : localX
+    }
+
+    private static func trailingDistance(of point: CGPoint, in view: UIView) -> CGFloat {
+        let localX = point.x - view.bounds.minX
+        return view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+            ? localX
+            : view.bounds.width - localX
     }
 }
 
@@ -951,6 +1417,9 @@ private struct ScopeSwipeAnchor: UIViewRepresentable {
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let pan = gestureRecognizer as? ScopeSwipeGestureRecognizer else { return false }
+            if let scrollView = pan.view as? UIScrollView, Self.isShowingRowActions(scrollView) {
+                return false
+            }
             return ScopeSwipeGestureRecognizer.qualifies(translation: pan.translation, velocity: pan.velocity)
         }
 
@@ -958,11 +1427,7 @@ private struct ScopeSwipeAnchor: UIViewRepresentable {
             _ gestureRecognizer: UIGestureRecognizer,
             shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
         ) -> Bool {
-            if otherGestureRecognizer === scrollView?.panGestureRecognizer {
-                return true
-            }
-            let typeName = NSStringFromClass(type(of: otherGestureRecognizer))
-            return typeName.contains("SwipeAction")
+            otherGestureRecognizer === scrollView?.panGestureRecognizer
         }
 
         func gestureRecognizer(
@@ -976,14 +1441,21 @@ private struct ScopeSwipeAnchor: UIViewRepresentable {
             _ gestureRecognizer: UIGestureRecognizer,
             shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
         ) -> Bool {
-            // A row tap waits until this swipe fails. Once the swipe wins, the tap cannot open the app.
+            // Row taps and cell swipe actions wait for this recognizer.
+            // On a trailing-edge leftward drag, this recognizer fails immediately so
+            // cell swipe actions open smoothly; anywhere else, scope swipe wins cleanly.
             ScopeSwipeGestureRecognizer.shouldCancelRowTap(otherGestureRecognizer)
+                || ScopeSwipeGestureRecognizer.isSwipeActionGesture(otherGestureRecognizer)
         }
 
         @objc private func handlePan(_ pan: ScopeSwipeGestureRecognizer) {
             guard let scrollView = pan.view as? UIScrollView else { return }
             switch pan.state {
             case .began:
+                if Self.isShowingRowActions(scrollView) {
+                    gaveUp = true
+                    return
+                }
                 let offsetY = scrollView.contentOffset.y
                 lockedOffsetY = offsetY
                 lockedHorizontal = true
@@ -1004,6 +1476,10 @@ private struct ScopeSwipeAnchor: UIViewRepresentable {
                     scrollView.contentOffset.y = lockedOffsetY
                 }
             case .ended:
+                if gaveUp || Self.isShowingRowActions(scrollView) {
+                    finishScopePan()
+                    return
+                }
                 if lockedOffsetY == nil {
                     cancelScrollPan(on: scrollView, lockingOffsetY: scrollView.contentOffset.y)
                     suppressRowActivation(on: scrollView)
@@ -1201,7 +1677,15 @@ private struct ScopeSwipeAnchor: UIViewRepresentable {
             }
         }
 
-        private static func isShowingRowActions(_ scrollView: UIScrollView) -> Bool {
+        fileprivate static func isShowingRowActions(_ scrollView: UIScrollView) -> Bool {
+            // On iOS 16+, UISwipeActionPullView is attached to the UICollectionView/UITableView
+            // only while row swipe actions are actively revealed.
+            for subview in scrollView.subviews where !subview.isHidden && subview.alpha > 0.01 && subview.bounds.width > 1 {
+                if NSStringFromClass(type(of: subview)).contains("SwipeAction") {
+                    return true
+                }
+            }
+
             let cells: [UIView]
             if let tableView = scrollView as? UITableView {
                 cells = tableView.visibleCells
@@ -1214,16 +1698,17 @@ private struct ScopeSwipeAnchor: UIViewRepresentable {
         }
 
         private static func cellIsRevealingSwipeAction(_ cell: UIView) -> Bool {
-            if let tableCell = cell as? UITableViewCell {
-                if tableCell.showingDeleteConfirmation { return true }
-                if abs(tableCell.contentView.frame.minX) > 8 { return true }
+            if let tableCell = cell as? UITableViewCell, tableCell.showingDeleteConfirmation {
+                return true
             }
             return subtreeContainsSwipeAction(cell, depth: 0)
         }
 
         private static func subtreeContainsSwipeAction(_ view: UIView, depth: Int) -> Bool {
             if depth > 8 { return false }
-            if NSStringFromClass(type(of: view)).contains("SwipeAction") { return true }
+            if !view.isHidden && view.alpha > 0.01 && NSStringFromClass(type(of: view)).contains("SwipeAction") {
+                return true
+            }
             for subview in view.subviews {
                 if subtreeContainsSwipeAction(subview, depth: depth + 1) { return true }
             }

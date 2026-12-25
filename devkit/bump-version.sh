@@ -78,7 +78,7 @@ fi
 
 # Write the control file
 cat > ../control << __EOF__
-Package: wiki.qaq.trollfools
+Package: com.rexin.trollfools
 Name: TrollFools
 Version: $VERSION-$new_build_number
 Section: Applications

@@ -22,11 +22,11 @@ extension InjectorV3 {
         let metaBackupURL = containerURL.appendingPathComponent(Self.metadataPlistBackupName)
 
         if detached && !isMetadataDetached {
-            try? cmdMove(from: metaURL, to: metaBackupURL, overwrite: false)
+            try cmdMove(from: metaURL, to: metaBackupURL, overwrite: false)
         }
 
         if !detached && isMetadataDetached {
-            try? cmdMove(from: metaBackupURL, to: metaURL, overwrite: false)
+            try cmdMove(from: metaBackupURL, to: metaURL, overwrite: false)
         }
     }
 

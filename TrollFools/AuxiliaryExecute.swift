@@ -72,6 +72,23 @@ public class AuxiliaryExecute {
         case waitPidFailed
         // timeout when execute
         case timeout
+
+        public var errorDescription: String? {
+            switch self {
+            case .commandNotFound:
+                return "Command not found"
+            case .commandInvalid:
+                return "Invalid command"
+            case .openFilePipeFailed:
+                return "Failed to open pipe"
+            case .posixSpawnFailed:
+                return "Failed to spawn process (posix_spawn)"
+            case .waitPidFailed:
+                return "Failed to wait for process (waitpid)"
+            case .timeout:
+                return "Command timed out"
+            }
+        }
     }
 
     public enum TerminationReason: Codable {

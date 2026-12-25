@@ -16,9 +16,9 @@ import notify
 
 enum AppUpdateRestoreEngine {
     static let daemonArgument = "--restore-daemon"
-    private static let maxHistoryCount = 60
+    static let maxHistoryCount = 60
 
-    static var storageDirectoryURL: URL {
+    static let storageDirectoryURL: URL = {
         let preferred = URL(fileURLWithPath: "/var/mobile/Library/TrollFools/AutoInject", isDirectory: true)
         if ensureWritableDirectory(preferred) {
             return preferred
@@ -28,16 +28,21 @@ enum AppUpdateRestoreEngine {
             .appendingPathComponent("AutoInject", isDirectory: true)
         _ = ensureWritableDirectory(fallback)
         return fallback
-    }
+    }()
 
     static var restoreStateFileURL: URL { storageDirectoryURL.appendingPathComponent("app-restore-state.json") }
     static var restoreLockFileURL: URL { storageDirectoryURL.appendingPathComponent(".restore.lock") }
+    static var restoreExecutionLockFileURL: URL { storageDirectoryURL.appendingPathComponent(".restore-exec.lock") }
     static var historyFileURL: URL { storageDirectoryURL.appendingPathComponent("history.json") }
     static var historyLockFileURL: URL { storageDirectoryURL.appendingPathComponent(".history.lock") }
+    static var logsDirectoryURL: URL { storageDirectoryURL.appendingPathComponent("Logs", isDirectory: true) }
     static var settingsFileURL: URL { storageDirectoryURL.appendingPathComponent("settings.json") }
     static var daemonLockFileURL: URL { storageDirectoryURL.appendingPathComponent(".daemon.lock") }
     static var daemonMetaFileURL: URL { storageDirectoryURL.appendingPathComponent("daemon.json") }
     static var daemonLogFileURL: URL { storageDirectoryURL.appendingPathComponent("daemon.log") }
+
+    private static let daemonLogLock = NSLock()
+    private static let sharedISO8601Formatter = ISO8601DateFormatter()
 
     private static func ensureWritableDirectory(_ url: URL) -> Bool {
         do {
@@ -52,9 +57,9 @@ enum AppUpdateRestoreEngine {
 
     @discardableResult
     static func withFileLock<T>(at lockURL: URL, nonBlocking: Bool = false, _ body: () throws -> T) rethrows -> T? {
-        let fd = open(lockURL.path, O_CREAT | O_RDWR, 0o644)
+        let fd = open(lockURL.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o644)
         guard fd >= 0 else {
-            return try body()
+            return nonBlocking ? nil : try body()
         }
         defer { close(fd) }
 
@@ -63,7 +68,7 @@ enum AppUpdateRestoreEngine {
             if errno == EINTR {
                 continue
             }
-            if nonBlocking && (errno == EWOULDBLOCK || errno == EAGAIN) {
+            if nonBlocking {
                 return nil
             }
             return try body()
@@ -71,6 +76,58 @@ enum AppUpdateRestoreEngine {
         defer { _ = flock(fd, LOCK_UN) }
 
         return try body()
+    }
+
+    // MARK: - Persistent Injector Logs
+
+    static func persistInjectorLog(from injector: InjectorV3, recordID: UUID) -> String? {
+        injector.logger.flushLog()
+        guard let srcURL = injector.latestLogFileURL else {
+            return nil
+        }
+        let dir = logsDirectoryURL
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let destURL = dir.appendingPathComponent("\(recordID.uuidString).log")
+            if FileManager.default.fileExists(atPath: destURL.path) {
+                try? FileManager.default.removeItem(at: destURL)
+            }
+            try FileManager.default.copyItem(at: srcURL, to: destURL)
+            return destURL.path
+        } catch {
+            return nil
+        }
+    }
+
+    static func prunePersistentLogs(keeping recordIDs: Set<UUID>) {
+        let dir = logsDirectoryURL
+        guard let contents = try? FileManager.default.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else {
+            return
+        }
+        let keepNames = Set(recordIDs.map { "\($0.uuidString).log" })
+        for fileURL in contents where fileURL.pathExtension.lowercased() == "log" {
+            if !keepNames.contains(fileURL.lastPathComponent) {
+                try? FileManager.default.removeItem(at: fileURL)
+            }
+        }
+    }
+
+    static func clearPersistentLogs() {
+        let dir = logsDirectoryURL
+        guard let contents = try? FileManager.default.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: nil,
+            options: []
+        ) else {
+            return
+        }
+        for fileURL in contents {
+            try? FileManager.default.removeItem(at: fileURL)
+        }
     }
 
     // MARK: - Persistence Helpers
@@ -121,9 +178,10 @@ enum AppUpdateRestoreEngine {
         }
     }
 
-    static func appendHistoryRecordsCrossProcess(_ newRecords: [AutoInjectRecord]) {
-        guard !newRecords.isEmpty else { return }
-        _ = withFileLock(at: historyLockFileURL) {
+    @discardableResult
+    static func appendHistoryRecordsCrossProcess(_ newRecords: [AutoInjectRecord]) -> [AutoInjectRecord] {
+        guard !newRecords.isEmpty else { return [] }
+        return withFileLock(at: historyLockFileURL) {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             var existing = [AutoInjectRecord]()
@@ -144,7 +202,9 @@ enum AppUpdateRestoreEngine {
             if let data = try? encoder.encode(existing) {
                 try? data.write(to: historyFileURL, options: .atomic)
             }
-        }
+            prunePersistentLogs(keeping: Set(existing.map(\.id)))
+            return existing
+        } ?? []
     }
 
     // MARK: - Bundle Fingerprinting
@@ -488,26 +548,38 @@ enum AppUpdateRestoreEngine {
 
     // MARK: - Core App Update Detection & Auto-Restore
 
-    /// Scans all tracked apps under an OS-level cross-process file lock, detects App Store updates
-    /// (new bundle container UUID / version with missing previously-enabled plug-ins), and restores them.
+    /// Scans all tracked apps under a dedicated cross-process execution lock (keeping `restoreLockFileURL`
+    /// free for fast UI state reads/writes), detects App Store updates, and restores previously enabled plug-ins.
     static func checkAndRestoreUpdatedApps(
         triggerSource: AutoInjectTriggerSource,
         forceRetryFailed: Bool,
-        postNotifications: Bool
+        postNotifications: Bool,
+        shouldStop: (() -> Bool)? = nil
     ) -> [AppUpdateRestoreOutcome] {
         var outcomes = [AppUpdateRestoreOutcome]()
         var newRecords = [AutoInjectRecord]()
 
-        _ = withFileLock(at: restoreLockFileURL) {
-            var all = loadSnapshotsUnlocked()
-            guard !all.isEmpty else { return }
+        _ = withFileLock(at: restoreExecutionLockFileURL) {
+            let initialSnapshots = withFileLock(at: restoreLockFileURL) {
+                loadSnapshotsUnlocked()
+            } ?? [:]
+            guard !initialSnapshots.isEmpty else { return }
 
-            var didModifySnapshots = false
-            let sortedBids = all.keys.sorted()
+            let sortedBids = initialSnapshots.keys.sorted()
 
             for bid in sortedBids {
-                guard var snapshot = all[bid],
-                      !snapshot.explicitlyDisabledAll,
+                if shouldStop?() == true {
+                    break
+                }
+
+                // Re-read the latest snapshot for this bid briefly so UI toggles made while another app
+                // was restoring are respected.
+                guard var snapshot = withFileLock(at: restoreLockFileURL, {
+                    loadSnapshotsUnlocked()
+                })?[bid] else {
+                    continue
+                }
+                guard !snapshot.explicitlyDisabledAll,
                       !snapshot.lastEnabledPlugIns.isEmpty
                 else {
                     continue
@@ -543,8 +615,13 @@ enum AppUpdateRestoreEngine {
                         snapshot.lastFailedFingerprint = nil
                         snapshot.lastFailedMessage = nil
                         snapshot.updatedAt = Date()
-                        all[bid] = snapshot
-                        didModifySnapshots = true
+                        _ = withFileLock(at: restoreLockFileURL) {
+                            var all = loadSnapshotsUnlocked()
+                            if let current = all[bid], !current.explicitlyDisabledAll {
+                                all[bid] = snapshot
+                                saveSnapshotsUnlocked(all)
+                            }
+                        }
                     }
                     continue
                 }
@@ -579,41 +656,57 @@ enum AppUpdateRestoreEngine {
                     )
                 }()
 
+                let recordID = UUID()
                 var logFilePath: String?
                 do {
                     let injector = try InjectorV3(info.bundleURL)
-                    logFilePath = injector.latestLogFileURL?.path
-
-                    if injector.appID.isEmpty {
-                        injector.appID = bid
-                    }
-                    if injector.teamID.isEmpty {
-                        injector.teamID = info.teamID
+                    defer {
+                        try? FileManager.default.removeItem(at: injector.temporaryDirectoryURL)
                     }
 
-                    // Prefer fresh UserDefaults if available, else fall back to snapshot copies.
-                    let defaults = UserDefaults.standard
-                    injector.useWeakReference = (defaults.object(forKey: "UseWeakReference-\(bid)") as? Bool) ?? snapshot.useWeakReference
-                    injector.preferMainExecutable = (defaults.object(forKey: "PreferMainExecutable-\(bid)") as? Bool) ?? snapshot.preferMainExecutable
-                    injector.useFrameworkEnumerationFallback = (defaults.object(forKey: "UseFrameworkEnumerationFallback-\(bid)") as? Bool) ?? snapshot.useFrameworkEnumerationFallback
-                    let strategyRaw = defaults.string(forKey: "InjectStrategy-\(bid)") ?? snapshot.injectStrategyRaw
-                    injector.injectStrategy = InjectorV3.Strategy(rawValue: strategyRaw) ?? .lexicographic
+                    do {
+                        if injector.appID.isEmpty {
+                            injector.appID = bid
+                        }
+                        if injector.teamID.isEmpty {
+                            injector.teamID = info.teamID
+                        }
 
-                    try injector.injectUsingStoredHosts(persistedURLs, shouldPersist: false)
-                    logFilePath = injector.latestLogFileURL?.path ?? logFilePath
+                        // Prefer fresh UserDefaults if available, else fall back to snapshot copies.
+                        let defaults = UserDefaults.standard
+                        injector.useWeakReference = (defaults.object(forKey: "UseWeakReference-\(bid)") as? Bool) ?? snapshot.useWeakReference
+                        injector.preferMainExecutable = (defaults.object(forKey: "PreferMainExecutable-\(bid)") as? Bool) ?? snapshot.preferMainExecutable
+                        injector.useFrameworkEnumerationFallback = (defaults.object(forKey: "UseFrameworkEnumerationFallback-\(bid)") as? Bool) ?? snapshot.useFrameworkEnumerationFallback
+                        let strategyRaw = defaults.string(forKey: "InjectStrategy-\(bid)") ?? snapshot.injectStrategyRaw
+                        injector.injectStrategy = InjectorV3.Strategy(rawValue: strategyRaw) ?? .lexicographic
+
+                        try injector.injectUsingStoredHosts(persistedURLs, shouldPersist: false)
+                        logFilePath = persistInjectorLog(from: injector, recordID: recordID)
+                    } catch {
+                        logFilePath = persistInjectorLog(from: injector, recordID: recordID)
+                        throw error
+                    }
+
+                    // Re-stat executable mtime AFTER injection so our own binary modification doesn't re-trigger restore.
+                    let refreshedInfo = inspectInstalledApp(bid: bid)
+                    let postInjectMtime = refreshedInfo?.executableMtime ?? info.executableMtime
 
                     let now = Date()
-                    snapshot.appName = info.appName
-                    snapshot.lastBundlePath = info.canonicalBundlePath
-                    snapshot.lastShortVersion = info.shortVersion
-                    snapshot.lastBundleVersion = info.bundleVersion
-                    snapshot.lastExecutableMtime = info.executableMtime
+                    snapshot.appName = refreshedInfo?.appName ?? info.appName
+                    snapshot.lastBundlePath = refreshedInfo?.canonicalBundlePath ?? info.canonicalBundlePath
+                    snapshot.lastShortVersion = refreshedInfo?.shortVersion ?? info.shortVersion
+                    snapshot.lastBundleVersion = refreshedInfo?.bundleVersion ?? info.bundleVersion
+                    snapshot.lastExecutableMtime = postInjectMtime
                     snapshot.lastFailedFingerprint = nil
                     snapshot.lastFailedMessage = nil
                     snapshot.lastRestoredDate = now
                     snapshot.updatedAt = now
-                    all[bid] = snapshot
-                    didModifySnapshots = true
+
+                    _ = withFileLock(at: restoreLockFileURL) {
+                        var all = loadSnapshotsUnlocked()
+                        all[bid] = snapshot
+                        saveSnapshotsUnlocked(all)
+                    }
 
                     let verLabel = info.versionDisplay.map { " v\($0)" } ?? ""
                     let msg = String(
@@ -631,6 +724,7 @@ enum AppUpdateRestoreEngine {
                         logFilePath: logFilePath
                     ))
                     newRecords.append(AutoInjectRecord(
+                        id: recordID,
                         triggerSource: triggerSource,
                         ruleName: NSLocalizedString("App Update Auto-Restore", comment: ""),
                         fileName: displayPluginSummary,
@@ -654,8 +748,12 @@ enum AppUpdateRestoreEngine {
                     snapshot.lastFailedFingerprint = currentFingerprint
                     snapshot.lastFailedMessage = errMsg
                     snapshot.updatedAt = Date()
-                    all[bid] = snapshot
-                    didModifySnapshots = true
+
+                    _ = withFileLock(at: restoreLockFileURL) {
+                        var all = loadSnapshotsUnlocked()
+                        all[bid] = snapshot
+                        saveSnapshotsUnlocked(all)
+                    }
 
                     outcomes.append(AppUpdateRestoreOutcome(
                         bid: bid,
@@ -667,6 +765,7 @@ enum AppUpdateRestoreEngine {
                         logFilePath: logFilePath
                     ))
                     newRecords.append(AutoInjectRecord(
+                        id: recordID,
                         triggerSource: triggerSource,
                         ruleName: NSLocalizedString("App Update Auto-Restore", comment: ""),
                         fileName: displayPluginSummary,
@@ -686,10 +785,6 @@ enum AppUpdateRestoreEngine {
                     appendDaemonLog("Restore FAILED for \(info.appName) (\(bid)): \(errMsg)")
                 }
             }
-
-            if didModifySnapshots {
-                saveSnapshotsUnlocked(all)
-            }
         }
 
         if !newRecords.isEmpty {
@@ -702,7 +797,10 @@ enum AppUpdateRestoreEngine {
     // MARK: - Notifications & Lightweight Rolling Log
 
     static func postLocalNotification(title: String, body: String) {
-        guard Bundle.main.bundleIdentifier != nil else { return }
+        guard !CommandLine.arguments.contains(daemonArgument),
+              Bundle.main.bundleIdentifier != nil,
+              Bundle.main.bundleURL.pathExtension == "app"
+        else { return }
         let center = UNUserNotificationCenter.current()
         center.getNotificationSettings { settings in
             guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else {
@@ -722,23 +820,56 @@ enum AppUpdateRestoreEngine {
     }
 
     static func appendDaemonLog(_ message: String) {
-        let formatter = ISO8601DateFormatter()
-        let line = "[\(formatter.string(from: Date()))] [pid:\(getpid())] \(message)\n"
+        daemonLogLock.lock()
+        defer { daemonLogLock.unlock() }
+
+        let timestamp = sharedISO8601Formatter.string(from: Date())
+        let line = "[\(timestamp)] [pid:\(getpid())] \(message)\n"
+        let lineData = Data(line.utf8)
         let url = daemonLogFileURL
-        // Cap daemon log at 64 KB so disk usage stays negligible
+        let maxBytes: Int64 = 65536
+        let keepTailBytes = 32768
+
+        // Cap daemon log at 64 KB with tail-preserving rotation so recent logs are kept.
         if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
            let size = (attrs[.size] as? NSNumber)?.int64Value,
-           size > 65536
+           size > maxBytes
         {
-            try? Data(line.utf8).write(to: url, options: .atomic)
+            var rotated = Data()
+            if let existing = try? Data(contentsOf: url), existing.count > keepTailBytes {
+                var sliceStart = existing.index(existing.endIndex, offsetBy: -keepTailBytes)
+                if let nlIndex = existing[sliceStart ..< existing.endIndex].firstIndex(of: 0x0A) {
+                    sliceStart = existing.index(after: nlIndex)
+                }
+                if sliceStart < existing.endIndex {
+                    rotated.append(existing[sliceStart ..< existing.endIndex])
+                }
+            }
+            rotated.append(lineData)
+            try? rotated.write(to: url, options: .atomic)
             return
         }
-        if let handle = try? FileHandle(forWritingTo: url) {
-            _ = try? handle.seekToEnd()
-            try? handle.write(contentsOf: Data(line.utf8))
-            try? handle.close()
-        } else {
-            try? Data(line.utf8).write(to: url, options: .atomic)
+
+        let fd = open(url.path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0o644)
+        guard fd >= 0 else {
+            try? lineData.write(to: url, options: .atomic)
+            return
+        }
+        defer { close(fd) }
+
+        lineData.withUnsafeBytes { rawBuffer in
+            guard let base = rawBuffer.baseAddress else { return }
+            var written = 0
+            while written < rawBuffer.count {
+                let n = Darwin.write(fd, base.advanced(by: written), rawBuffer.count - written)
+                if n > 0 {
+                    written += n
+                } else if n < 0 && errno == EINTR {
+                    continue
+                } else {
+                    break
+                }
+            }
         }
     }
 
@@ -767,6 +898,11 @@ enum AppUpdateDaemonController {
         let isStaleBinary: Bool
     }
 
+    private static let lifecycleQueue = DispatchQueue(
+        label: "wiki.qaq.TrollFools.restoreDaemon.lifecycle",
+        qos: .utility
+    )
+
     static func currentStatus() -> Status {
         let runningPIDs = TFUtilFindDaemonPIDs(AppUpdateRestoreEngine.daemonArgument).map { pid_t($0.int32Value) }
         guard let activePID = runningPIDs.first else {
@@ -794,7 +930,7 @@ enum AppUpdateDaemonController {
             return existing
         }
         if existing.isRunning && existing.isStaleBinary {
-            _ = stopDaemon()
+            _ = stopDaemonSync()
         }
 
         guard let execPath = Bundle.main.executablePath else {
@@ -807,28 +943,60 @@ enum AppUpdateDaemonController {
             return Status(isRunning: false, pid: nil, isStaleBinary: false)
         }
 
-        // Brief settle so child acquires its lock and writes metadata
-        usleep(120_000)
+        if !Thread.isMainThread {
+            // Brief settle so child acquires its lock and writes metadata
+            usleep(120_000)
+        }
         return currentStatus()
     }
 
     @discardableResult
     static func stopDaemon() -> Status {
+        if Thread.isMainThread {
+            let runningPIDs = TFUtilFindDaemonPIDs(AppUpdateRestoreEngine.daemonArgument).map { pid_t($0.int32Value) }
+            for pid in runningPIDs {
+                _ = kill(pid, SIGTERM)
+            }
+            lifecycleQueue.async {
+                _ = stopDaemonSync(sendInitialTerm: false)
+            }
+            return Status(isRunning: false, pid: nil, isStaleBinary: false)
+        }
+        return stopDaemonSync(sendInitialTerm: true)
+    }
+
+    static func stopDaemonAsync(completion: ((Status) -> Void)? = nil) {
+        lifecycleQueue.async {
+            let status = stopDaemonSync(sendInitialTerm: true)
+            if let completion {
+                DispatchQueue.main.async {
+                    completion(status)
+                }
+            }
+        }
+    }
+
+    @discardableResult
+    private static func stopDaemonSync(sendInitialTerm: Bool = true) -> Status {
         let runningPIDs = TFUtilFindDaemonPIDs(AppUpdateRestoreEngine.daemonArgument).map { pid_t($0.int32Value) }
-        for pid in runningPIDs {
-            _ = kill(pid, SIGTERM)
+        if sendInitialTerm {
+            for pid in runningPIDs {
+                _ = kill(pid, SIGTERM)
+            }
         }
 
         if !runningPIDs.isEmpty {
-            let deadline = Date().addingTimeInterval(1.0)
+            // Give the daemon generous time to finish any single in-flight app restoration cleanly
+            // after observing its atomic `shouldTerminate` flag, avoiding mid-injection SIGKILL.
+            let deadline = Date().addingTimeInterval(10.0)
             while Date() < deadline {
                 let remaining = TFUtilFindDaemonPIDs(AppUpdateRestoreEngine.daemonArgument)
                 if remaining.isEmpty {
                     break
                 }
-                usleep(40_000)
+                usleep(50_000)
             }
-            // Force terminate any stubborn leftover
+            // Only escalate to SIGKILL if truly wedged beyond the grace window
             let survivors = TFUtilFindDaemonPIDs(AppUpdateRestoreEngine.daemonArgument).map { pid_t($0.int32Value) }
             for pid in survivors {
                 _ = kill(pid, SIGKILL)
@@ -874,10 +1042,29 @@ enum AppUpdateDaemon {
     private static var sigTermSource: DispatchSourceSignal?
     private static var sigIntSource: DispatchSourceSignal?
     private static var pendingDebounceWorkItem: DispatchWorkItem?
+    private static let terminateLock = NSLock()
+    private static var _shouldTerminate = false
+    private static let signalQueue = DispatchQueue(
+        label: "wiki.qaq.TrollFools.restoreDaemon.signal",
+        qos: .userInteractive
+    )
     private static let workQueue = DispatchQueue(
         label: "wiki.qaq.TrollFools.restoreDaemon.work",
         qos: .utility
     )
+
+    private static var shouldTerminate: Bool {
+        get {
+            terminateLock.lock()
+            defer { terminateLock.unlock() }
+            return _shouldTerminate
+        }
+        set {
+            terminateLock.lock()
+            _shouldTerminate = newValue
+            terminateLock.unlock()
+        }
+    }
 
     /// Entry point invoked BEFORE UIKit / SwiftUI starts when launched with `--restore-daemon`.
     /// Purely event-driven (kernel Darwin notifyd): 0% idle CPU, 0 polling timers, 0 audio/GPS.
@@ -887,7 +1074,7 @@ enum AppUpdateDaemon {
         TFUtilConfigureLowPowerDaemonMemoryLimit(48)
 
         // Ensure single daemon instance via exclusive non-blocking flock
-        let fd = open(AppUpdateRestoreEngine.daemonLockFileURL.path, O_CREAT | O_RDWR, 0o644)
+        let fd = open(AppUpdateRestoreEngine.daemonLockFileURL.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o644)
         guard fd >= 0 else {
             exit(1)
         }
@@ -905,20 +1092,22 @@ enum AppUpdateDaemon {
         ))
         AppUpdateRestoreEngine.appendDaemonLog("Daemon started (event-driven low-power mode)")
 
-        // Clean shutdown handlers
+        // Clean shutdown handlers on a dedicated signal queue so SIGTERM/SIGINT are observed
+        // immediately even while `workQueue` is mid-injection; restoration checks `shouldTerminate`
+        // between apps and finishes the current app cleanly before exiting.
         signal(SIGTERM, SIG_IGN)
         signal(SIGINT, SIG_IGN)
 
-        let termSrc = DispatchSource.makeSignalSource(signal: SIGTERM, queue: workQueue)
+        let termSrc = DispatchSource.makeSignalSource(signal: SIGTERM, queue: signalQueue)
         termSrc.setEventHandler {
-            shutdown(reason: "SIGTERM")
+            requestGracefulShutdown(reason: "SIGTERM")
         }
         termSrc.resume()
         sigTermSource = termSrc
 
-        let intSrc = DispatchSource.makeSignalSource(signal: SIGINT, queue: workQueue)
+        let intSrc = DispatchSource.makeSignalSource(signal: SIGINT, queue: signalQueue)
         intSrc.setEventHandler {
-            shutdown(reason: "SIGINT")
+            requestGracefulShutdown(reason: "SIGINT")
         }
         intSrc.resume()
         sigIntSource = intSrc
@@ -929,6 +1118,7 @@ enum AppUpdateDaemon {
             &notifyToken,
             workQueue
         ) { _ in
+            guard !shouldTerminate else { return }
             scheduleDebouncedCheck(selfExecPath: selfExecPath)
         }
 
@@ -943,11 +1133,21 @@ enum AppUpdateDaemon {
         dispatchMain()
     }
 
+    private static func requestGracefulShutdown(reason: String) {
+        shouldTerminate = true
+        workQueue.async {
+            shutdown(reason: reason)
+        }
+    }
+
     private static func scheduleDebouncedCheck(selfExecPath: String) {
         pendingDebounceWorkItem?.cancel()
 
         // Coalesce rapid App Store installd/lsd bursts (wait 3.5s for final bundle swap to settle)
         let workItem = DispatchWorkItem {
+            if shouldTerminate {
+                shutdown(reason: "terminated")
+            }
             autoreleasepool {
                 // Exit cleanly if TrollFools itself was updated/removed (its container path disappeared)
                 if !selfExecPath.isEmpty && !FileManager.default.fileExists(atPath: selfExecPath) {
@@ -966,8 +1166,12 @@ enum AppUpdateDaemon {
                 _ = AppUpdateRestoreEngine.checkAndRestoreUpdatedApps(
                     triggerSource: .appUpdateDaemon,
                     forceRetryFailed: false,
-                    postNotifications: settings.sendLocalNotification
+                    postNotifications: settings.sendLocalNotification,
+                    shouldStop: { shouldTerminate }
                 )
+            }
+            if shouldTerminate {
+                shutdown(reason: "terminated_after_restore")
             }
             malloc_zone_pressure_relief(nil, 0)
         }

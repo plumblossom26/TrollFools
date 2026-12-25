@@ -8,9 +8,6 @@
 import Combine
 import Foundation
 
-private let jsonEncoder = JSONEncoder()
-private let jsonDecoder = JSONDecoder()
-
 protocol PersistReadWriteStorageProvider {
     func value(forKey: String) -> Data?
     func setValue(_ data: Data?, forKey: String)
@@ -57,13 +54,14 @@ struct CodableStorage<ValueB: Codable> {
             guard let read = storage.value(forKey: primaryKey) else {
                 return defaultValue
             }
+            let decoder = JSONDecoder()
             if let secondaryKey {
-                if let objectList = try? jsonDecoder.decode([String: ValueB].self, from: read),
+                if let objectList = try? decoder.decode([String: ValueB].self, from: read),
                    let object = objectList[secondaryKey]
                 {
                     return object
                 }
-            } else if let object = try? jsonDecoder.decode(ValueB.self, from: read) {
+            } else if let object = try? decoder.decode(ValueB.self, from: read) {
                 return object
             }
             return defaultValue
@@ -74,18 +72,19 @@ struct CodableStorage<ValueB: Codable> {
     }
 
     func save(value: ValueB) {
+        let encoder = JSONEncoder()
         do {
             let data: Data
             if let secondaryKey {
                 var mutableObjectList: [String: ValueB] = if let read = storage.value(forKey: primaryKey) {
-                    try jsonDecoder.decode([String: ValueB].self, from: read)
+                    (try? JSONDecoder().decode([String: ValueB].self, from: read)) ?? [:]
                 } else {
                     [:]
                 }
                 mutableObjectList[secondaryKey] = value
-                data = try jsonEncoder.encode(mutableObjectList)
+                data = try encoder.encode(mutableObjectList)
             } else {
-                data = try jsonEncoder.encode(value)
+                data = try encoder.encode(value)
             }
             storage.setValue(data, forKey: primaryKey)
         } catch {

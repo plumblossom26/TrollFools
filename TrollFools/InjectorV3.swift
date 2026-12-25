@@ -82,6 +82,10 @@ final class InjectorV3 {
         let payload = Dictionary(uniqueKeysWithValues: merged.map { ($0.key, $0.value.storageValue) })
         UserDefaults.standard.set(payload, forKey: smartHostStorageKey(for: bid))
     }
+
+    static func clearSmartHostPreferences(bid: String) {
+        UserDefaults.standard.removeObject(forKey: smartHostStorageKey(for: bid))
+    }
     var didUseMachOEnumerationFallback: Bool = false
 
     let logger: DDLog
@@ -169,14 +173,27 @@ final class InjectorV3 {
     // MARK: - Persistent
 
     static let persistentPlugInsRootURL: URL = {
-        let url = URL(fileURLWithPath: "/var/mobile/Library/TrollFools/PersistentPlugins")
+        let parentURL = URL(fileURLWithPath: "/var/mobile/Library/TrollFools", isDirectory: true)
+        let url = parentURL.appendingPathComponent("PersistentPlugins", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        if geteuid() == 0 {
+            parentURL.withUnsafeFileSystemRepresentation { path in
+                if let path { _ = lchown(path, 501, 501) }
+            }
+            url.withUnsafeFileSystemRepresentation { path in
+                if let path { _ = lchown(path, 501, 501) }
+            }
+        }
         return url
     }()
 
     lazy var persistentPlugInsDirectoryURL: URL = {
         let url = Self.persistentPlugInsRootURL.appendingPathComponent(appID, isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        if isPrivileged {
+            try? cmdChangeOwner(Self.persistentPlugInsRootURL, owner: 501, groupOwner: 501, recursively: false)
+            try? cmdChangeOwner(url, owner: 501, groupOwner: 501, recursively: false)
+        }
         return url
     }()
 }

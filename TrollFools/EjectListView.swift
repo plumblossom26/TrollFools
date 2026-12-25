@@ -8,34 +8,74 @@
 import CocoaLumberjackSwift
 import SwiftUI
 import SwiftUIIntrospect
+import UniformTypeIdentifiers
 import ZIPFoundation
 
 struct EjectListView: View {
+    enum BatchAction: Hashable {
+        case enablingAll
+        case restoringLastEnabled
+        case disablingAll
+        case deletingAll
+        case exportingAll
+        case exportingEnabled
+    }
+
+    enum ActiveAlert: Identifiable {
+        case ejectAll
+        case replaceDebWarning(URL)
+        case replaceConfirm(oldName: String, newName: String)
+
+        var id: String {
+            switch self {
+            case .ejectAll:
+                return "ejectAll"
+            case let .replaceDebWarning(url):
+                return "replaceDebWarning-\(url.path)"
+            case let .replaceConfirm(oldName, newName):
+                return "replaceConfirm-\(oldName)-\(newName)"
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .ejectAll:
+                return NSLocalizedString("Eject All", comment: "")
+            case .replaceDebWarning:
+                return NSLocalizedString("Notice", comment: "")
+            case .replaceConfirm:
+                return NSLocalizedString("Replace Plug-In", comment: "")
+            }
+        }
+    }
+
+    enum ActiveDestination {
+        case error(Error)
+        case replace(plugIn: InjectedPlugIn, urls: [URL], stagingFolder: URL)
+        case dependency(InjectedPlugIn)
+    }
+
     @StateObject var searchViewModel = AppListSearchModel()
     @StateObject var ejectList: EjectListModel
 
     @State var quickLookExport: URL?
-    @State var isEnablingAll = false
-    @State var isDisablingAll = false
-    @State var isDeletingAll = false
-    @State var isExportingAll = false
-    @State var isErrorOccurred = false
-    @State var lastError: Error?
+    @State private var lastExportedZipFolder: URL?
 
-    @State var isReplaceImporterPresented = false
-    @State var replacingPlugIn: InjectedPlugIn?
-    @State var pendingReplaceURLs: [URL]?
-    @State var pendingReplaceSourceURLs: [URL]?
-    @State var isReplaceConfirmPresented = false
-    @State var isReplaceDebWarningPresented = false
-    @State var isReplacing = false
-    @State var dependencyPlugIn: InjectedPlugIn?
-    @State var isDependencyPresented = false
+    @State private var activeBatchAction: BatchAction?
+    @State private var processingPlugInIDs: Set<String> = []
+    @State private var isStagingImport = false
+
+    @State private var isReplaceImporterPresented = false
+    @State private var replacingPlugIn: InjectedPlugIn?
+    @State private var pendingReplaceURLs: [URL]?
+    @State private var pendingReplaceStagingFolder: URL?
+
+    @State private var activeAlert: ActiveAlert?
+    @State private var activeDestination: ActiveDestination?
 
     @AppStorage("isWarningHidden")
     var isWarningHidden: Bool = false
 
-    @State var isWarningPresented = false
     @State var isDisabledCollapsed = true
 
     @StateObject var viewControllerHost = ViewControllerHost()
@@ -49,8 +89,12 @@ struct EjectListView: View {
         !ejectList.filter.isSearching && !ejectList.filteredPlugIns.isEmpty
     }
 
+    var isBusy: Bool {
+        activeBatchAction != nil || !processingPlugInIDs.isEmpty || isStagingImport
+    }
+
     var shouldDisableActions: Bool {
-        isEnablingAll || isDisablingAll || isDeletingAll
+        isBusy
     }
 
     init(_ app: App) {
@@ -61,79 +105,137 @@ struct EjectListView: View {
         _injectStrategy = AppStorage(wrappedValue: .lexicographic, "InjectStrategy-\(app.bid)")
     }
 
+    @ViewBuilder
     var body: some View {
         if #available(iOS 15, *) {
             content
-                .alert(NSLocalizedString("Eject All", comment: ""), isPresented: $isWarningPresented) {
-                    Button(role: .destructive) {
-                        deleteAll(shouldDesist: true)
-                    } label: {
-                        Text(NSLocalizedString("Confirm", comment: ""))
+                .alert(
+                    activeAlert?.title ?? "",
+                    isPresented: Binding(
+                        get: { activeAlert != nil },
+                        set: { if !$0 { activeAlert = nil } }
+                    ),
+                    presenting: activeAlert
+                ) { alert in
+                    switch alert {
+                    case .ejectAll:
+                        Button(role: .destructive) {
+                            deleteAll(shouldDesist: true)
+                        } label: {
+                            Text(NSLocalizedString("Confirm", comment: ""))
+                        }
+                        Button(role: .cancel) {
+                            activeAlert = nil
+                        } label: {
+                            Text(NSLocalizedString("Cancel", comment: ""))
+                        }
+                    case .replaceDebWarning:
+                        Button(NSLocalizedString("Continue", comment: "")) {
+                            scheduleReplaceConfirmAfterDebWarning()
+                        }
+                        Button(role: .destructive) {
+                            isWarningHidden = true
+                            scheduleReplaceConfirmAfterDebWarning()
+                        } label: {
+                            Text(NSLocalizedString("Continue and Don’t Show Again", comment: ""))
+                        }
+                        Button(NSLocalizedString("Cancel", comment: ""), role: .cancel) {
+                            discardPendingReplace()
+                        }
+                    case .replaceConfirm:
+                        Button(NSLocalizedString("Replace Plug-In", comment: ""), role: .destructive) {
+                            commitPendingReplace()
+                        }
+                        Button(NSLocalizedString("Cancel", comment: ""), role: .cancel) {
+                            discardPendingReplace()
+                        }
                     }
-                    Button(role: .cancel) {
-                        isWarningPresented = false
-                    } label: {
-                        Text(NSLocalizedString("Cancel", comment: ""))
-                    }
-                } message: {
-                    Text(NSLocalizedString("Are you sure you want to eject all plug-ins? This action cannot be undone.", comment: ""))
-                }
-                .alert(NSLocalizedString("Notice", comment: ""), isPresented: $isReplaceDebWarningPresented) {
-                    Button(NSLocalizedString("Continue", comment: "")) {
-                        isReplaceConfirmPresented = true
-                    }
-                    Button(NSLocalizedString("Continue and Don’t Show Again", comment: "")) {
-                        isWarningHidden = true
-                        isReplaceConfirmPresented = true
-                    }
-                    Button(NSLocalizedString("Cancel", comment: ""), role: .cancel) {
-                        discardPendingReplace()
-                    }
-                } message: {
-                    if let url = pendingReplaceURLs?.first {
+                } message: { alert in
+                    switch alert {
+                    case .ejectAll:
+                        Text(NSLocalizedString("Are you sure you want to eject all plug-ins? This action cannot be undone.", comment: ""))
+                    case let .replaceDebWarning(url):
                         Text(OptionView.warningMessage([url]))
+                    case let .replaceConfirm(oldName, newName):
+                        Text(String(format: NSLocalizedString("Replace “%@” with “%@”?", comment: ""), oldName, newName))
                     }
-                }
-                .alert(NSLocalizedString("Replace Plug-In", comment: ""), isPresented: $isReplaceConfirmPresented) {
-                    Button(NSLocalizedString("Replace Plug-In", comment: ""), role: .destructive) {
-                        isReplacing = true
-                    }
-                    Button(NSLocalizedString("Cancel", comment: ""), role: .cancel) {
-                        discardPendingReplace()
-                    }
-                } message: {
-                    Text(replaceConfirmMessage)
                 }
         } else {
             content
+                .alert(item: $activeAlert) { alert in
+                    switch alert {
+                    case .ejectAll:
+                        return Alert(
+                            title: Text(alert.title),
+                            message: Text(NSLocalizedString("Are you sure you want to eject all plug-ins? This action cannot be undone.", comment: "")),
+                            primaryButton: .destructive(Text(NSLocalizedString("Confirm", comment: ""))) {
+                                deleteAll(shouldDesist: true)
+                            },
+                            secondaryButton: .cancel(Text(NSLocalizedString("Cancel", comment: "")))
+                        )
+                    case let .replaceDebWarning(url):
+                        return Alert(
+                            title: Text(alert.title),
+                            message: Text(OptionView.warningMessage([url])),
+                            primaryButton: .default(Text(NSLocalizedString("Continue", comment: ""))) {
+                                scheduleReplaceConfirmAfterDebWarning()
+                            },
+                            secondaryButton: .cancel(Text(NSLocalizedString("Cancel", comment: ""))) {
+                                discardPendingReplace()
+                            }
+                        )
+                    case let .replaceConfirm(oldName, newName):
+                        return Alert(
+                            title: Text(alert.title),
+                            message: Text(String(format: NSLocalizedString("Replace “%@” with “%@”?", comment: ""), oldName, newName)),
+                            primaryButton: .destructive(Text(NSLocalizedString("Replace Plug-In", comment: ""))) {
+                                commitPendingReplace()
+                            },
+                            secondaryButton: .cancel(Text(NSLocalizedString("Cancel", comment: ""))) {
+                                discardPendingReplace()
+                            }
+                        )
+                    }
+                }
         }
     }
 
     var content: some View {
-        refreshableListView
-            .toolbar { toolbarContent }
-            .animation(.easeOut, value: isExportingAll)
-            .quickLookPreview($quickLookExport)
-            .onChange(of: isReplacing) { active in
-                if !active {
-                    ejectList.app.reload()
-                    ejectList.reload()
+        ZStack {
+            refreshableListView
+                .toolbar { toolbarContent }
+                .animation(.easeOut, value: activeBatchAction)
+                .quickLookPreview($quickLookExport)
+                .onChange(of: quickLookExport) { url in
+                    if url == nil, let folder = lastExportedZipFolder {
+                        lastExportedZipFolder = nil
+                        cleanupFolder(folder)
+                    }
                 }
+                .fileImporter(
+                    isPresented: $isReplaceImporterPresented,
+                    allowedContentTypes: OptionView.supportedImportTypes,
+                    allowsMultipleSelection: false
+                ) { result in
+                    handleReplaceImport(result)
+                }
+
+            if isStagingImport {
+                VStack(spacing: 12) {
+                    ProgressView()
+                    Text(NSLocalizedString("Preparing plug-ins…", comment: ""))
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 18)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color(.secondarySystemBackground))
+                        .shadow(color: Color.black.opacity(0.15), radius: 12, x: 0, y: 4)
+                )
             }
-            .fileImporter(
-                isPresented: $isReplaceImporterPresented,
-                allowedContentTypes: [
-                    .init(filenameExtension: "dylib")!,
-                    .init(filenameExtension: "deb")!,
-                    .bundle,
-                    .framework,
-                    .package,
-                    .zip,
-                ],
-                allowsMultipleSelection: false
-            ) { result in
-                handleReplaceImport(result)
-            }
+        }
     }
 
     @ViewBuilder
@@ -203,34 +305,48 @@ struct EjectListView: View {
         List {
             if enabledFilteredPlugIns.isEmpty && disabledFilteredPlugIns.isEmpty {
                 Section {
-                    EmptyView()
+                    if ejectList.filter.isSearching {
+                        HStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass")
+                            Text(NSLocalizedString("No Matching Plug-Ins", comment: ""))
+                        }
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.vertical, 8)
+                    } else {
+                        EmptyView()
+                    }
                 } header: {
-                    paddedHeaderFooterText(NSLocalizedString("No Injected Plug-Ins", comment: ""))
+                    if !ejectList.filter.isSearching {
+                        paddedHeaderFooterText(NSLocalizedString("No Injected Plug-Ins", comment: ""))
+                    }
                 }
             }
 
             if !enabledFilteredPlugIns.isEmpty {
                 Section {
-                    ForEach(enabledFilteredPlugIns) {
-                        deletablePlugInCell($0)
-                    }
-                    .onDelete { deletePlugIns(enabledFilteredPlugIns, at: $0) }
+                    plugInRows(enabledFilteredPlugIns)
                 } header: {
-                    paddedHeaderFooterText(NSLocalizedString("Injected Plug-Ins", comment: ""))
+                    paddedHeaderFooterText(
+                        String(
+                            format: NSLocalizedString("Injected Plug-Ins (%d)", comment: ""),
+                            enabledFilteredPlugIns.count
+                        )
+                    )
                 }
             }
 
             if !disabledFilteredPlugIns.isEmpty {
-                if enabledFilteredPlugIns.isEmpty {
-                    Section {
-                        disabledPlugInRows
-                    } header: {
-                        paddedHeaderFooterText(NSLocalizedString("Injected Plug-Ins", comment: ""))
-                    }
-                } else {
-                    Section {
-                        disabledPlugInRows
-                    }
+                Section {
+                    disabledPlugInRows
+                } header: {
+                    paddedHeaderFooterText(
+                        String(
+                            format: NSLocalizedString("%ld Turned Off", comment: ""),
+                            disabledFilteredPlugIns.count
+                        )
+                    )
                 }
             }
 
@@ -249,11 +365,11 @@ struct EjectListView: View {
                     actionPair {
                         enableAllButton
                             .disabled(shouldDisableActions || !ejectList.isOkToEnableAll)
-                            .foregroundColor(shouldDisableActions ? .secondary : .accentColor)
+                            .foregroundColor((shouldDisableActions || !ejectList.isOkToEnableAll) ? .secondary : .accentColor)
                     } trailing: {
                         disableAllButton
                             .disabled(shouldDisableActions || !ejectList.isOkToDisableAll)
-                            .foregroundColor(shouldDisableActions ? .secondary : .accentColor)
+                            .foregroundColor((shouldDisableActions || !ejectList.isOkToDisableAll) ? .secondary : .accentColor)
                     }
                     .plainListRow()
 
@@ -274,36 +390,88 @@ struct EjectListView: View {
             ejectList.filter,
             ejectList.isOkToEnableAll,
             ejectList.isOkToDisableAll,
-            isEnablingAll,
-            isDisablingAll,
-            isDeletingAll,
+            activeBatchAction,
+            processingPlugInIDs,
             isDisabledCollapsed
         ))
-        .background(NavigationLink(isActive: $isErrorOccurred) {
+        .background(
+            NavigationLink(
+                isActive: Binding(
+                    get: { activeDestination != nil },
+                    set: { isActive in
+                        if !isActive {
+                            handleDestinationDismissed()
+                        }
+                    }
+                )
+            ) {
+                destinationView
+            } label: {
+                EmptyView()
+            }
+        )
+    }
+
+    @ViewBuilder
+    private var destinationView: some View {
+        switch activeDestination {
+        case let .error(error):
             FailureView(
                 title: NSLocalizedString("Error", comment: ""),
-                error: lastError
+                error: error
             )
-        } label: { })
-        .background(NavigationLink(isActive: $isReplacing) {
-            if isReplacing, let replacingPlugIn, let pendingReplaceURLs {
-                InjectView(
-                    ejectList.app,
-                    urlList: pendingReplaceURLs,
-                    sourceURLs: pendingReplaceSourceURLs ?? pendingReplaceURLs,
-                    hostPreferences: replacementPreferences(for: replacingPlugIn, urls: pendingReplaceURLs),
-                    replacing: replacingPlugIn
-                )
+        case let .replace(plugIn, urls, _):
+            InjectView(
+                ejectList.app,
+                urlList: urls,
+                hostPreferences: replacementPreferences(for: plugIn, urls: urls),
+                replacing: plugIn
+            )
+        case let .dependency(plugIn):
+            PlugInDependencyView(app: ejectList.app, plugIn: plugIn)
+                .id(plugIn.id)
+        case nil:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func plugInRows(_ plugIns: [InjectedPlugIn]) -> some View {
+        if #available(iOS 15, *) {
+            ForEach(plugIns) { plugin in
+                deletablePlugInCell(plugin)
+                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                        Button {
+                            beginReplacePick(plugin, fromContextMenu: false)
+                        } label: {
+                            Label(NSLocalizedString("Replace", comment: ""), systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .tint(.orange)
+                        .disabled(isBusy)
+
+                        Button {
+                            beginInspect(plugin)
+                        } label: {
+                            Label(NSLocalizedString("Dependencies", comment: ""), systemImage: "link")
+                        }
+                        .tint(.blue)
+                        .disabled(isBusy)
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button(role: .destructive) {
+                            deletePlugIns([plugin])
+                        } label: {
+                            Label(NSLocalizedString("Delete", comment: ""), systemImage: "trash")
+                        }
+                        .disabled(isBusy)
+                    }
             }
-        } label: { })
-        .background(NavigationLink(isActive: $isDependencyPresented) {
-            if isDependencyPresented, let dependencyPlugIn {
-                PlugInDependencyView(app: ejectList.app, plugIn: dependencyPlugIn)
+        } else {
+            ForEach(plugIns) { plugin in
+                deletablePlugInCell(plugin)
             }
-        } label: { })
-        .onChange(of: ejectList.processingPlugIn) { plugIn in
-            if let plugIn {
-                togglePlugIn(plugIn)
+            .onDelete { offsets in
+                deletePlugIns(plugIns, at: offsets)
             }
         }
     }
@@ -367,7 +535,7 @@ struct EjectListView: View {
             actionLabelContent(
                 NSLocalizedString("Restore Last Enabled", comment: ""),
                 systemImage: "arrow.counterclockwise",
-                showsProgress: isEnablingAll,
+                showsProgress: activeBatchAction == .restoringLastEnabled,
                 alignment: .center
             )
         }
@@ -377,46 +545,39 @@ struct EjectListView: View {
         Button {
             enableAll()
         } label: {
-            enableAllButtonLabel
+            actionLabelContent(
+                NSLocalizedString("Enable All", comment: ""),
+                systemImage: "square.stack.3d.up",
+                showsProgress: activeBatchAction == .enablingAll,
+                alignment: .center
+            )
         }
-    }
-
-    var enableAllButtonLabel: some View {
-        actionLabelContent(
-            NSLocalizedString("Enable All", comment: ""),
-            systemImage: "square.stack.3d.up",
-            showsProgress: isEnablingAll,
-            alignment: .center
-        )
     }
 
     var disableAllButton: some View {
         Button {
             disableAll()
         } label: {
-            disableAllButtonLabel
+            actionLabelContent(
+                NSLocalizedString("Disable All", comment: ""),
+                systemImage: "square.stack.3d.up.slash",
+                showsProgress: activeBatchAction == .disablingAll,
+                alignment: .center
+            )
         }
     }
 
-    var disableAllButtonLabel: some View {
-        actionLabelContent(
-            NSLocalizedString("Disable All", comment: ""),
-            systemImage: "square.stack.3d.up.slash",
-            showsProgress: isDisablingAll,
-            alignment: .center
-        )
-    }
-
+    @ViewBuilder
     var deleteAllButton: some View {
         if #available(iOS 15, *) {
             Button(role: .destructive) {
-                isWarningPresented = true
+                activeAlert = .ejectAll
             } label: {
                 deleteAllButtonLabel
             }
         } else {
             Button {
-                deleteAll(shouldDesist: true)
+                activeAlert = .ejectAll
             } label: {
                 deleteAllButtonLabel
             }
@@ -427,7 +588,7 @@ struct EjectListView: View {
         ZStack {
             Label(NSLocalizedString("Eject All", comment: ""), systemImage: "eject")
 
-            if isDeletingAll {
+            if activeBatchAction == .deletingAll {
                 HStack {
                     Spacer()
 
@@ -454,8 +615,29 @@ struct EjectListView: View {
         }
     }
 
+    private static func sanitizedArchiveComponent(_ value: String) -> String {
+        let forbidden = CharacterSet(charactersIn: "/:\\?%*|\"<>")
+        let cleaned = value
+            .components(separatedBy: forbidden)
+            .joined(separator: "_")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "App" : cleaned
+    }
+
+    private var sanitizedAppName: String {
+        Self.sanitizedArchiveComponent(ejectList.app.name)
+    }
+
+    private var sanitizedBid: String {
+        Self.sanitizedArchiveComponent(ejectList.app.bid)
+    }
+
     private var enabledArchiveName: String {
-        "\(ejectList.app.name)_\(ejectList.app.bid)_enabled.zip"
+        "\(sanitizedAppName)_\(sanitizedBid)_enabled.zip"
+    }
+
+    private var allArchiveName: String {
+        "\(sanitizedAppName)_\(sanitizedBid)_all.zip"
     }
 
     @ViewBuilder
@@ -488,11 +670,11 @@ struct EjectListView: View {
                 actionLabelContent(
                     NSLocalizedString("Share Enabled", comment: ""),
                     systemImage: "square.and.arrow.up",
-                    showsProgress: isExportingAll,
+                    showsProgress: activeBatchAction == .exportingEnabled,
                     alignment: .center
                 )
             }
-            .disabled(enabledPlugIns.isEmpty || shouldDisableActions || isExportingAll)
+            .disabled(enabledPlugIns.isEmpty || shouldDisableActions)
         }
     }
 
@@ -502,28 +684,25 @@ struct EjectListView: View {
             if #available(iOS 16.4, *) {
                 ShareLink(
                     item: CompressedFileRepresentation(
-                        name: "\(ejectList.app.name)_\(ejectList.app.bid)_\(UUID().uuidString.components(separatedBy: "-").last ?? "").zip",
+                        name: allArchiveName,
                         urls: ejectList.injectedPlugIns.map(\.url)
                     ),
                     preview: SharePreview(
-                        String(format: NSLocalizedString("%ld Plug-Ins of “%@”", comment: ""), ejectList.injectedPlugIns.count, ejectList.app.name)
+                        String(
+                            format: NSLocalizedString("%ld Plug-Ins of “%@”", comment: ""),
+                            ejectList.injectedPlugIns.count,
+                            ejectList.app.name
+                        )
                     )
                 ) {
-                    if isExportingAll {
-                        ProgressView()
-                            .progressViewStyle(CircularProgressViewStyle())
-                            .transition(.opacity)
-                    } else {
-                        Label(NSLocalizedString("Export All", comment: ""), systemImage: "square.and.arrow.up")
-                            .transition(.opacity)
-                    }
+                    Label(NSLocalizedString("Export All", comment: ""), systemImage: "square.and.arrow.up")
                 }
-                .disabled(ejectList.injectedPlugIns.isEmpty)
+                .disabled(ejectList.injectedPlugIns.isEmpty || shouldDisableActions)
             } else {
                 Button {
                     exportAll()
                 } label: {
-                    if isExportingAll {
+                    if activeBatchAction == .exportingAll {
                         ProgressView()
                             .progressViewStyle(CircularProgressViewStyle())
                             .transition(.opacity)
@@ -532,7 +711,7 @@ struct EjectListView: View {
                             .transition(.opacity)
                     }
                 }
-                .disabled(ejectList.injectedPlugIns.isEmpty)
+                .disabled(ejectList.injectedPlugIns.isEmpty || shouldDisableActions)
             }
         }
     }
@@ -551,58 +730,141 @@ struct EjectListView: View {
         PlugInCell(
             plugin,
             quickLookExport: $quickLookExport,
-            onReplace: { beginReplacePick(plugin) },
-            onInspect: { beginInspect(plugin) }
+            isProcessing: processingPlugInIDs.contains(plugin.id),
+            isInteractionDisabled: activeBatchAction != nil || isStagingImport,
+            onToggle: { targetEnabled in
+                togglePlugIn(plugin, targetEnabled: targetEnabled)
+            },
+            onReplace: {
+                beginReplacePick(plugin, fromContextMenu: true)
+            },
+            onInspect: {
+                beginInspect(plugin)
+            },
+            onDelete: {
+                deletePlugIns([plugin])
+            }
         )
         .environmentObject(ejectList)
     }
 
-    private func beginReplacePick(_ plugin: InjectedPlugIn) {
+    private func beginReplacePick(_ plugin: InjectedPlugIn, fromContextMenu: Bool) {
+        guard !isBusy else {
+            return
+        }
+        discardPendingReplace()
         replacingPlugIn = plugin
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+        if fromContextMenu {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                guard replacingPlugIn?.id == plugin.id else {
+                    return
+                }
+                isReplaceImporterPresented = true
+            }
+        } else {
             isReplaceImporterPresented = true
         }
     }
 
     private func beginInspect(_ plugin: InjectedPlugIn) {
-        dependencyPlugIn = plugin
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            isDependencyPresented = true
+        activeDestination = .dependency(plugin)
+    }
+
+    private func handleDestinationDismissed() {
+        let previous = activeDestination
+        activeDestination = nil
+
+        switch previous {
+        case let .replace(_, _, stagingFolder):
+            cleanupFolder(stagingFolder)
+            replacingPlugIn = nil
+            pendingReplaceURLs = nil
+            pendingReplaceStagingFolder = nil
+            ejectList.app.reload()
+            ejectList.reload()
+        case .dependency, .error, nil:
+            break
         }
     }
 
     private func handleReplaceImport(_ result: Result<[URL], any Error>) {
         switch result {
         case let .success(urls):
-            guard replacingPlugIn != nil, !urls.isEmpty else {
+            guard let targetPlugIn = replacingPlugIn, !urls.isEmpty else {
+                discardPendingReplace()
                 return
             }
-            AutoInjectManager.shared.captureBookmarks(for: urls)
-            pendingReplaceSourceURLs = urls
-            do {
-                pendingReplaceURLs = try stageImportedPlugIns(urls)
-            } catch {
-                lastError = error
-                isErrorOccurred = true
+            isStagingImport = true
+            DispatchQueue.global(qos: .userInitiated).async {
+                AutoInjectManager.shared.captureBookmarks(for: urls)
+                do {
+                    let staged = try Self.stageImportedPlugIns(urls, prefix: "Replace")
+                    DispatchQueue.main.async {
+                        isStagingImport = false
+                        guard replacingPlugIn?.id == targetPlugIn.id else {
+                            cleanupFolder(staged.folder)
+                            return
+                        }
+                        pendingReplaceURLs = staged.urls
+                        pendingReplaceStagingFolder = staged.folder
+
+                        let pickedDeb = staged.urls.contains { $0.pathExtension.lowercased() == "deb" }
+                        if pickedDeb, !isWarningHidden, let debURL = staged.urls.first(where: { $0.pathExtension.lowercased() == "deb" }) {
+                            activeAlert = .replaceDebWarning(debURL)
+                        } else if let newName = staged.urls.first?.lastPathComponent {
+                            activeAlert = .replaceConfirm(
+                                oldName: targetPlugIn.url.lastPathComponent,
+                                newName: newName
+                            )
+                        } else {
+                            discardPendingReplace()
+                        }
+                    }
+                } catch {
+                    DispatchQueue.main.async {
+                        isStagingImport = false
+                        discardPendingReplace()
+                        presentError(error)
+                    }
+                }
+            }
+        case let .failure(error):
+            discardPendingReplace()
+            let nsError = error as NSError
+            if nsError.domain == NSCocoaErrorDomain && nsError.code == NSUserCancelledError {
                 return
             }
-            let pickedDeb = urls.contains { $0.pathExtension.lowercased() == "deb" }
-            if #available(iOS 15, *), pickedDeb, !isWarningHidden {
-                isReplaceDebWarningPresented = true
-            } else if #available(iOS 15, *) {
-                isReplaceConfirmPresented = true
-            } else {
-                isReplacing = true
-            }
-        case .failure:
-            break
+            presentError(error)
         }
     }
 
-    private var replaceConfirmMessage: String {
-        let oldName = replacingPlugIn?.url.lastPathComponent ?? ""
-        let newName = pendingReplaceURLs?.first?.lastPathComponent ?? ""
-        return String(format: NSLocalizedString("Replace “%@” with “%@”?", comment: ""), oldName, newName)
+    private func scheduleReplaceConfirmAfterDebWarning() {
+        guard let oldName = replacingPlugIn?.url.lastPathComponent,
+              let newName = pendingReplaceURLs?.first?.lastPathComponent
+        else {
+            discardPendingReplace()
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            guard replacingPlugIn != nil, pendingReplaceURLs != nil else {
+                return
+            }
+            activeAlert = .replaceConfirm(oldName: oldName, newName: newName)
+        }
+    }
+
+    private func commitPendingReplace() {
+        guard let plugIn = replacingPlugIn,
+              let urls = pendingReplaceURLs,
+              let stagingFolder = pendingReplaceStagingFolder
+        else {
+            discardPendingReplace()
+            return
+        }
+        replacingPlugIn = nil
+        pendingReplaceURLs = nil
+        pendingReplaceStagingFolder = nil
+        activeDestination = .replace(plugIn: plugIn, urls: urls, stagingFolder: stagingFolder)
     }
 
     private func replacementPreferences(
@@ -618,30 +880,52 @@ struct EjectListView: View {
         return mapped
     }
 
-    private func stageImportedPlugIns(_ urls: [URL]) throws -> [URL] {
-        let folder = InjectorV3.temporaryRoot.appendingPathComponent("Replace-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    private static func stageImportedPlugIns(_ urls: [URL], prefix: String) throws -> (urls: [URL], folder: URL) {
+        let fileManager = FileManager.default
+        let folder = InjectorV3.temporaryRoot
+            .appendingPathComponent("\(prefix)-\(UUID().uuidString)", isDirectory: true)
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
 
         var staged = [URL]()
-        for url in urls {
-            let accessing = url.startAccessingSecurityScopedResource()
-            defer {
-                if accessing {
-                    url.stopAccessingSecurityScopedResource()
+        do {
+            for url in urls {
+                let accessing = url.startAccessingSecurityScopedResource()
+                defer {
+                    if accessing {
+                        url.stopAccessingSecurityScopedResource()
+                    }
                 }
+                let dest = folder.appendingPathComponent(url.lastPathComponent)
+                if fileManager.fileExists(atPath: dest.path) {
+                    try? fileManager.removeItem(at: dest)
+                }
+                try fileManager.copyItem(at: url, to: dest)
+                staged.append(dest)
             }
-            let dest = folder.appendingPathComponent(url.lastPathComponent)
-            try FileManager.default.copyItem(at: url, to: dest)
-            staged.append(dest)
+        } catch {
+            try? fileManager.removeItem(at: folder)
+            throw error
         }
-        return staged
+        return (staged, folder)
     }
 
     private func discardPendingReplace() {
-        if let folder = pendingReplaceURLs?.first?.deletingLastPathComponent() {
+        if let folder = pendingReplaceStagingFolder ?? pendingReplaceURLs?.first?.deletingLastPathComponent() {
+            cleanupFolder(folder)
+        }
+        pendingReplaceStagingFolder = nil
+        pendingReplaceURLs = nil
+        replacingPlugIn = nil
+    }
+
+    private func cleanupFolder(_ folder: URL) {
+        DispatchQueue.global(qos: .utility).async {
             try? FileManager.default.removeItem(at: folder)
         }
-        pendingReplaceURLs = nil
+    }
+
+    private func presentError(_ error: Error) {
+        activeDestination = .error(error)
     }
 
     private var enabledFilteredPlugIns: [InjectedPlugIn] {
@@ -652,27 +936,27 @@ struct EjectListView: View {
         ejectList.filteredPlugIns.filter { !$0.isEnabled }
     }
 
+    private var shouldAutoExpandDisabled: Bool {
+        !ejectList.filter.searchKeyword.isEmpty || enabledFilteredPlugIns.isEmpty
+    }
+
     private var showsDisabledPlugIns: Bool {
-        !ejectList.filter.searchKeyword.isEmpty || !isDisabledCollapsed
+        shouldAutoExpandDisabled || !isDisabledCollapsed
     }
 
     @ViewBuilder
     private var disabledPlugInRows: some View {
-        disabledPlugInsDisclosure
+        if !shouldAutoExpandDisabled {
+            disabledPlugInsDisclosure
+        }
 
         if showsDisabledPlugIns {
-            ForEach(disabledFilteredPlugIns) {
-                deletablePlugInCell($0)
-            }
-            .onDelete { deletePlugIns(disabledFilteredPlugIns, at: $0) }
+            plugInRows(disabledFilteredPlugIns)
         }
     }
 
     private var disabledPlugInsDisclosure: some View {
         Button {
-            guard ejectList.filter.searchKeyword.isEmpty else {
-                return
-            }
             isDisabledCollapsed.toggle()
         } label: {
             HStack(spacing: 6) {
@@ -686,228 +970,234 @@ struct EjectListView: View {
             }
             .foregroundColor(.secondary)
             .padding(.vertical, 2)
+            .contentShape(Rectangle())
         }
         .buttonStyle(PlainButtonStyle())
-        .disabled(!ejectList.filter.searchKeyword.isEmpty)
+    }
+
+    private struct InjectorConfiguration {
+        let appURL: URL
+        let bid: String
+        let teamID: String
+        let appName: String
+        let useWeakReference: Bool
+        let preferMainExecutable: Bool
+        let useFrameworkEnumerationFallback: Bool
+        let injectStrategy: InjectorV3.Strategy
+    }
+
+    private func currentInjectorConfiguration() -> InjectorConfiguration {
+        InjectorConfiguration(
+            appURL: ejectList.app.url,
+            bid: ejectList.app.bid,
+            teamID: ejectList.app.teamID,
+            appName: ejectList.app.name,
+            useWeakReference: useWeakReference,
+            preferMainExecutable: preferMainExecutable,
+            useFrameworkEnumerationFallback: useFrameworkEnumerationFallback,
+            injectStrategy: injectStrategy
+        )
+    }
+
+    private static func makeInjector(config: InjectorConfiguration) throws -> InjectorV3 {
+        let injector = try InjectorV3(config.appURL)
+
+        if injector.appID.isEmpty {
+            injector.appID = config.bid
+        }
+
+        if injector.teamID.isEmpty {
+            injector.teamID = config.teamID
+        }
+
+        injector.useWeakReference = config.useWeakReference
+        injector.preferMainExecutable = config.preferMainExecutable
+        injector.useFrameworkEnumerationFallback = config.useFrameworkEnumerationFallback
+        injector.injectStrategy = config.injectStrategy
+
+        return injector
+    }
+
+    private static func makeLoggedError(_ error: Error, injector: InjectorV3?) -> NSError {
+        let activeLogger = injector?.logger ?? InjectorV3.main.logger
+        DDLogError("\(error)", ddlog: activeLogger)
+        injector?.logger.flushLog()
+
+        var userInfo: [String: Any] = [
+            NSLocalizedDescriptionKey: error.localizedDescription,
+        ]
+        if let logFileURL = injector?.latestLogFileURL {
+            userInfo[NSURLErrorKey] = logFileURL
+        }
+        return NSError(domain: Constants.gErrorDomain, code: 0, userInfo: userInfo)
     }
 
     private func deletePlugIns(_ plugIns: [InjectedPlugIn], at offsets: IndexSet) {
-        var logFileURL: URL?
+        let plugInsToRemove = offsets.compactMap { idx -> InjectedPlugIn? in
+            guard idx >= 0 && idx < plugIns.count else { return nil }
+            return plugIns[idx]
+        }
+        deletePlugIns(plugInsToRemove)
+    }
 
-        do {
-            let plugInsToRemove = offsets.map { plugIns[$0] }
+    private func deletePlugIns(_ plugInsToRemove: [InjectedPlugIn]) {
+        guard !plugInsToRemove.isEmpty, activeBatchAction == nil else {
+            return
+        }
 
-            let enabledURLsToRemove = plugInsToRemove
-                .filter { $0.isEnabled }
-                .map { $0.url }
+        let idsToRemove = plugInsToRemove.map(\.id)
+        for id in idsToRemove {
+            processingPlugInIDs.insert(id)
+        }
 
-            let disabledURLsToRemove = plugInsToRemove
-                .filter { !$0.isEnabled }
-                .map { $0.url }
+        let config = currentInjectorConfiguration()
+        let enabledURLsToRemove = plugInsToRemove.filter(\.isEnabled).map(\.url)
+        let disabledURLsToRemove = plugInsToRemove.filter { !$0.isEnabled }.map(\.url)
+        let removedNames = plugInsToRemove.map { $0.url.lastPathComponent }
 
-            let injector = try InjectorV3(ejectList.app.url)
-            logFileURL = injector.latestLogFileURL
+        DispatchQueue.global(qos: .userInitiated).async {
+            var activeInjector: InjectorV3?
+            var capturedError: NSError?
 
-            if injector.appID.isEmpty {
-                injector.appID = ejectList.app.bid
+            do {
+                let injector = try Self.makeInjector(config: config)
+                activeInjector = injector
+
+                if !enabledURLsToRemove.isEmpty {
+                    try injector.eject(enabledURLsToRemove, shouldDesist: true)
+                }
+
+                if !disabledURLsToRemove.isEmpty {
+                    injector.desist(disabledURLsToRemove)
+                }
+
+                AppUpdateRestoreEngine.recordDesisted(
+                    bid: config.bid,
+                    removedNames: removedNames
+                )
+                AutoInjectManager.shared.refreshRestoreStateAsync()
+            } catch {
+                capturedError = Self.makeLoggedError(error, injector: activeInjector)
             }
 
-            if injector.teamID.isEmpty {
-                injector.teamID = ejectList.app.teamID
+            DispatchQueue.main.async {
+                for id in idsToRemove {
+                    processingPlugInIDs.remove(id)
+                }
+                ejectList.app.reload()
+                ejectList.reload()
+                if let capturedError {
+                    presentError(capturedError)
+                }
             }
-
-            injector.useWeakReference = useWeakReference
-            injector.preferMainExecutable = preferMainExecutable
-            injector.useFrameworkEnumerationFallback = useFrameworkEnumerationFallback
-            injector.injectStrategy = injectStrategy
-
-            if !enabledURLsToRemove.isEmpty {
-                try injector.eject(enabledURLsToRemove, shouldDesist: true)
-            }
-
-            if !disabledURLsToRemove.isEmpty {
-                injector.desist(disabledURLsToRemove)
-            }
-
-            AppUpdateRestoreEngine.recordDesisted(
-                bid: ejectList.app.bid,
-                removedNames: plugInsToRemove.map { $0.url.lastPathComponent }
-            )
-            AutoInjectManager.shared.refreshRestoreStateAsync()
-
-            ejectList.app.reload()
-            ejectList.reload()
-        } catch {
-            DDLogError("\(error)", ddlog: InjectorV3.main.logger)
-
-            var userInfo: [String: Any] = [
-                NSLocalizedDescriptionKey: error.localizedDescription,
-            ]
-
-            if let logFileURL {
-                userInfo[NSURLErrorKey] = logFileURL
-            }
-
-            let nsErr = NSError(domain: Constants.gErrorDomain, code: 0, userInfo: userInfo)
-
-            lastError = nsErr
-            isErrorOccurred = true
         }
     }
 
-    private func togglePlugIn(_ plugIn: InjectedPlugIn) {
-        var logFileURL: URL?
+    private func togglePlugIn(_ plugIn: InjectedPlugIn, targetEnabled: Bool) {
+        guard plugIn.isEnabled != targetEnabled,
+              activeBatchAction == nil,
+              !processingPlugInIDs.contains(plugIn.id)
+        else {
+            return
+        }
 
-        do {
-            let plugInURLsToProcess = [plugIn.url]
+        processingPlugInIDs.insert(plugIn.id)
+        let config = currentInjectorConfiguration()
 
-            let injector = try InjectorV3(ejectList.app.url)
-            logFileURL = injector.latestLogFileURL
+        DispatchQueue.global(qos: .userInitiated).async {
+            var activeInjector: InjectorV3?
+            var capturedError: NSError?
 
-            if injector.appID.isEmpty {
-                injector.appID = ejectList.app.bid
+            do {
+                let injector = try Self.makeInjector(config: config)
+                activeInjector = injector
+                let plugInURLsToProcess = [plugIn.url]
+
+                if plugIn.isEnabled {
+                    try injector.eject(plugInURLsToProcess, shouldDesist: false)
+                    InjectorV3.removeLastEnabledPlugInNames([plugIn.url.lastPathComponent], bid: config.bid)
+                    AppUpdateRestoreEngine.recordPlugInsDisabled(
+                        bid: config.bid,
+                        removedNames: [plugIn.url.lastPathComponent],
+                        bundleURL: config.appURL,
+                        appName: config.appName
+                    )
+                } else {
+                    try injector.injectUsingStoredHosts(plugInURLsToProcess, shouldPersist: false)
+                    AppUpdateRestoreEngine.recordActiveSnapshot(
+                        bid: config.bid,
+                        bundleURL: config.appURL,
+                        appName: config.appName
+                    )
+                }
+                AutoInjectManager.shared.refreshRestoreStateAsync()
+            } catch {
+                capturedError = Self.makeLoggedError(error, injector: activeInjector)
             }
 
-            if injector.teamID.isEmpty {
-                injector.teamID = ejectList.app.teamID
+            DispatchQueue.main.async {
+                processingPlugInIDs.remove(plugIn.id)
+                ejectList.app.reload()
+                ejectList.reload()
+                if let capturedError {
+                    presentError(capturedError)
+                }
             }
-
-            injector.useWeakReference = useWeakReference
-            injector.preferMainExecutable = preferMainExecutable
-            injector.useFrameworkEnumerationFallback = useFrameworkEnumerationFallback
-            injector.injectStrategy = injectStrategy
-
-            if plugIn.isEnabled {
-                try injector.eject(plugInURLsToProcess, shouldDesist: false)
-                InjectorV3.removeLastEnabledPlugInNames([plugIn.url.lastPathComponent], bid: ejectList.app.bid)
-                AppUpdateRestoreEngine.recordPlugInsDisabled(
-                    bid: ejectList.app.bid,
-                    removedNames: [plugIn.url.lastPathComponent],
-                    bundleURL: ejectList.app.url,
-                    appName: ejectList.app.name
-                )
-            } else {
-                try injector.injectUsingStoredHosts(plugInURLsToProcess, shouldPersist: false)
-                AppUpdateRestoreEngine.recordActiveSnapshot(
-                    bid: ejectList.app.bid,
-                    bundleURL: ejectList.app.url,
-                    appName: ejectList.app.name
-                )
-            }
-            AutoInjectManager.shared.refreshRestoreStateAsync()
-
-            ejectList.app.reload()
-            ejectList.reload()
-        } catch {
-            DDLogError("\(error)", ddlog: InjectorV3.main.logger)
-
-            var userInfo: [String: Any] = [
-                NSLocalizedDescriptionKey: error.localizedDescription,
-            ]
-
-            if let logFileURL {
-                userInfo[NSURLErrorKey] = logFileURL
-            }
-
-            let nsErr = NSError(domain: Constants.gErrorDomain, code: 0, userInfo: userInfo)
-
-            lastError = nsErr
-            isErrorOccurred = true
         }
     }
 
     private func enableAll() {
         let disabledPlugInURLs = ejectList.injectedPlugIns
             .filter { !$0.isEnabled }
-            .map { $0.url }
-        enablePlugIns(disabledPlugInURLs)
+            .map(\.url)
+        enablePlugIns(disabledPlugInURLs, action: .enablingAll)
     }
 
     private func restoreLastEnabled() {
         let names = Set(InjectorV3.lastEnabledPlugInNames(bid: ejectList.app.bid))
         let urls = ejectList.injectedPlugIns
             .filter { !$0.isEnabled && names.contains($0.url.lastPathComponent) }
-            .map { $0.url }
-        enablePlugIns(urls)
+            .map(\.url)
+        enablePlugIns(urls, action: .restoringLastEnabled)
     }
 
-    private func enablePlugIns(_ plugInURLs: [URL]) {
-        guard !plugInURLs.isEmpty else {
+    private func enablePlugIns(_ plugInURLs: [URL], action: BatchAction) {
+        guard !plugInURLs.isEmpty, !isBusy else {
             return
         }
 
-        var logFileURL: URL?
+        let config = currentInjectorConfiguration()
+        let view = viewControllerHost.viewController?.navigationController?.view
+        view?.isUserInteractionEnabled = false
+        activeBatchAction = action
 
-        do {
-            let injector = try InjectorV3(ejectList.app.url)
-            logFileURL = injector.latestLogFileURL
+        DispatchQueue.global(qos: .userInitiated).async {
+            var activeInjector: InjectorV3?
+            var capturedError: NSError?
 
-            if injector.appID.isEmpty {
-                injector.appID = ejectList.app.bid
+            do {
+                let injector = try Self.makeInjector(config: config)
+                activeInjector = injector
+                try injector.injectUsingStoredHosts(plugInURLs, shouldPersist: false)
+                AppUpdateRestoreEngine.recordActiveSnapshot(
+                    bid: config.bid,
+                    bundleURL: config.appURL,
+                    appName: config.appName
+                )
+                AutoInjectManager.shared.refreshRestoreStateAsync()
+            } catch {
+                capturedError = Self.makeLoggedError(error, injector: activeInjector)
             }
 
-            if injector.teamID.isEmpty {
-                injector.teamID = ejectList.app.teamID
-            }
-
-            injector.useWeakReference = useWeakReference
-            injector.preferMainExecutable = preferMainExecutable
-            injector.useFrameworkEnumerationFallback = useFrameworkEnumerationFallback
-            injector.injectStrategy = injectStrategy
-
-            let view = viewControllerHost.viewController?
-                .navigationController?.view
-
-            view?.isUserInteractionEnabled = false
-
-            isEnablingAll = true
-            isDisablingAll = false
-            isDeletingAll = false
-
-            DispatchQueue.global(qos: .userInitiated).async {
-                defer {
-                    DispatchQueue.main.async {
-                        ejectList.app.reload()
-                        ejectList.reload()
-
-                        isEnablingAll = false
-                        isDisablingAll = false
-                        isDeletingAll = false
-
-                        view?.isUserInteractionEnabled = true
-                    }
-                }
-
-                do {
-                    try injector.injectUsingStoredHosts(plugInURLs, shouldPersist: false)
-                    AppUpdateRestoreEngine.recordActiveSnapshot(
-                        bid: ejectList.app.bid,
-                        bundleURL: ejectList.app.url,
-                        appName: ejectList.app.name
-                    )
-                    AutoInjectManager.shared.refreshRestoreStateAsync()
-                } catch {
-                    DispatchQueue.main.async {
-                        DDLogError("\(error)", ddlog: InjectorV3.main.logger)
-
-                        var userInfo: [String: Any] = [
-                            NSLocalizedDescriptionKey: error.localizedDescription,
-                        ]
-
-                        if let logFileURL {
-                            userInfo[NSURLErrorKey] = logFileURL
-                        }
-
-                        let nsErr = NSError(domain: Constants.gErrorDomain, code: 0, userInfo: userInfo)
-
-                        lastError = nsErr
-                        isErrorOccurred = true
-                    }
+            DispatchQueue.main.async {
+                ejectList.app.reload()
+                ejectList.reload()
+                activeBatchAction = nil
+                view?.isUserInteractionEnabled = true
+                if let capturedError {
+                    presentError(capturedError)
                 }
             }
-        } catch {
-            lastError = error
-            isErrorOccurred = true
         }
     }
 
@@ -915,158 +1205,136 @@ struct EjectListView: View {
         let enabledNames = ejectList.injectedPlugIns
             .filter(\.isEnabled)
             .map { $0.url.lastPathComponent }
-        InjectorV3.replaceLastEnabledPlugInNames(enabledNames, bid: ejectList.app.bid)
-        AppUpdateRestoreEngine.recordExplicitDisableAll(
-            bid: ejectList.app.bid,
-            bundleURL: ejectList.app.url,
-            appName: ejectList.app.name
-        )
-        AutoInjectManager.shared.refreshRestoreStateAsync()
-        deleteAll(shouldDesist: false)
+        deleteAll(shouldDesist: false, enabledNamesSnapshot: enabledNames)
     }
 
-    private func deleteAll(shouldDesist: Bool) {
-        var logFileURL: URL?
+    private func deleteAll(shouldDesist: Bool, enabledNamesSnapshot: [String] = []) {
+        guard !isBusy else {
+            return
+        }
 
-        do {
-            let injector = try InjectorV3(ejectList.app.url)
-            logFileURL = injector.latestLogFileURL
+        let config = currentInjectorConfiguration()
+        let view = viewControllerHost.viewController?.navigationController?.view
+        view?.isUserInteractionEnabled = false
+        activeBatchAction = shouldDesist ? .deletingAll : .disablingAll
 
-            if injector.appID.isEmpty {
-                injector.appID = ejectList.app.bid
-            }
+        DispatchQueue.global(qos: .userInitiated).async {
+            var activeInjector: InjectorV3?
+            var capturedError: NSError?
 
-            if injector.teamID.isEmpty {
-                injector.teamID = ejectList.app.teamID
-            }
+            do {
+                let injector = try Self.makeInjector(config: config)
+                activeInjector = injector
+                try injector.ejectAll(shouldDesist: shouldDesist)
 
-            injector.useWeakReference = useWeakReference
-            injector.preferMainExecutable = preferMainExecutable
-            injector.useFrameworkEnumerationFallback = useFrameworkEnumerationFallback
-            injector.injectStrategy = injectStrategy
-
-            let view = viewControllerHost.viewController?
-                .navigationController?.view
-
-            view?.isUserInteractionEnabled = false
-
-            isEnablingAll = false
-            isDisablingAll = !shouldDesist
-            isDeletingAll = shouldDesist
-
-            DispatchQueue.global(qos: .userInitiated).async {
-                defer {
-                    DispatchQueue.main.async {
-                        ejectList.app.reload()
-                        ejectList.reload()
-
-                        isEnablingAll = false
-                        isDisablingAll = false
-                        isDeletingAll = false
-
-                        view?.isUserInteractionEnabled = true
-                    }
+                if shouldDesist {
+                    AppUpdateRestoreEngine.recordDesisted(bid: config.bid, removedNames: nil)
+                    AutoInjectManager.shared.refreshRestoreStateAsync()
+                } else {
+                    InjectorV3.replaceLastEnabledPlugInNames(enabledNamesSnapshot, bid: config.bid)
+                    AppUpdateRestoreEngine.recordExplicitDisableAll(
+                        bid: config.bid,
+                        bundleURL: config.appURL,
+                        appName: config.appName
+                    )
+                    AutoInjectManager.shared.refreshRestoreStateAsync()
                 }
+            } catch {
+                capturedError = Self.makeLoggedError(error, injector: activeInjector)
+            }
 
-                do {
-                    try injector.ejectAll(shouldDesist: shouldDesist)
-                    if shouldDesist {
-                        AppUpdateRestoreEngine.recordDesisted(bid: ejectList.app.bid, removedNames: nil)
-                        AutoInjectManager.shared.refreshRestoreStateAsync()
-                    }
-                } catch {
-                    DispatchQueue.main.async {
-                        DDLogError("\(error)", ddlog: InjectorV3.main.logger)
-
-                        var userInfo: [String: Any] = [
-                            NSLocalizedDescriptionKey: error.localizedDescription,
-                        ]
-
-                        if let logFileURL {
-                            userInfo[NSURLErrorKey] = logFileURL
-                        }
-
-                        let nsErr = NSError(domain: Constants.gErrorDomain, code: 0, userInfo: userInfo)
-
-                        lastError = nsErr
-                        isErrorOccurred = true
-                    }
+            DispatchQueue.main.async {
+                ejectList.app.reload()
+                ejectList.reload()
+                activeBatchAction = nil
+                view?.isUserInteractionEnabled = true
+                if let capturedError {
+                    presentError(capturedError)
                 }
             }
-        } catch {
-            lastError = error
-            isErrorOccurred = true
         }
     }
 
     private func exportAll() {
-        let suffix = UUID().uuidString.components(separatedBy: "-").last ?? ""
         exportPlugIns(
             ejectList.injectedPlugIns,
-            archiveName: "\(ejectList.app.name)_\(ejectList.app.bid)_\(suffix).zip"
+            archiveName: allArchiveName,
+            action: .exportingAll
         )
     }
 
     private func exportEnabled() {
-        let suffix = UUID().uuidString.components(separatedBy: "-").last ?? ""
         exportPlugIns(
             enabledPlugIns,
-            archiveName: "\(ejectList.app.name)_\(ejectList.app.bid)_enabled_\(suffix).zip"
+            archiveName: enabledArchiveName,
+            action: .exportingEnabled
         )
     }
 
-    private func exportPlugIns(_ plugIns: [InjectedPlugIn], archiveName: String) {
-        guard !plugIns.isEmpty else {
+    private func exportPlugIns(_ plugIns: [InjectedPlugIn], archiveName: String, action: BatchAction) {
+        guard !plugIns.isEmpty, !isBusy else {
             return
         }
 
-        let view = viewControllerHost.viewController?
-            .navigationController?.view
-
+        let urls = plugIns.map(\.url)
+        let view = viewControllerHost.viewController?.navigationController?.view
         view?.isUserInteractionEnabled = false
-
-        isExportingAll = true
+        activeBatchAction = action
 
         DispatchQueue.global(qos: .userInitiated).async {
-            defer {
-                DispatchQueue.main.async {
-                    isExportingAll = false
-                    view?.isUserInteractionEnabled = true
-                }
-            }
-
             do {
-                try exportZip(plugIns, archiveName: archiveName)
-            } catch {
+                let exported = try Self.exportZip(urls, archiveName: archiveName)
                 DispatchQueue.main.async {
-                    DDLogError("\(error)", ddlog: InjectorV3.main.logger)
-
-                    lastError = error
-                    isErrorOccurred = true
+                    if let oldFolder = lastExportedZipFolder {
+                        cleanupFolder(oldFolder)
+                    }
+                    lastExportedZipFolder = exported.outputFolder
+                    activeBatchAction = nil
+                    view?.isUserInteractionEnabled = true
+                    quickLookExport = exported.zipURL
+                }
+            } catch {
+                DDLogError("\(error)", ddlog: InjectorV3.main.logger)
+                DispatchQueue.main.async {
+                    activeBatchAction = nil
+                    view?.isUserInteractionEnabled = true
+                    presentError(error)
                 }
             }
         }
     }
 
-    private func exportZip(_ plugIns: [InjectedPlugIn], archiveName: String) throws {
-        let exportURL = InjectorV3.temporaryRoot
-            .appendingPathComponent("Exports_\(UUID().uuidString)", isDirectory: true)
-
+    private static func exportZip(_ urls: [URL], archiveName: String) throws -> (zipURL: URL, outputFolder: URL) {
         let fileMgr = FileManager.default
-        try fileMgr.createDirectory(at: exportURL, withIntermediateDirectories: true)
+        let stagingDir = InjectorV3.temporaryRoot
+            .appendingPathComponent("Exports_\(UUID().uuidString)", isDirectory: true)
+        let outputDir = InjectorV3.temporaryRoot
+            .appendingPathComponent("ExportZip_\(UUID().uuidString)", isDirectory: true)
 
-        for plugin in plugIns {
-            let destinationURL = exportURL.appendingPathComponent(plugin.url.lastPathComponent)
-            try fileMgr.copyItem(at: plugin.url, to: destinationURL)
+        try fileMgr.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+        defer {
+            try? fileMgr.removeItem(at: stagingDir)
         }
 
-        let zipURL = InjectorV3.temporaryRoot.appendingPathComponent(archiveName)
-
-        try fileMgr.zipItem(at: exportURL, to: zipURL, shouldKeepParent: false)
-
-        DispatchQueue.main.async {
-            quickLookExport = zipURL
+        for url in urls {
+            let destinationURL = stagingDir.appendingPathComponent(url.lastPathComponent)
+            if fileMgr.fileExists(atPath: destinationURL.path) {
+                try? fileMgr.removeItem(at: destinationURL)
+            }
+            try fileMgr.copyItem(at: url, to: destinationURL)
         }
+
+        try fileMgr.createDirectory(at: outputDir, withIntermediateDirectories: true)
+        let zipURL = outputDir.appendingPathComponent(archiveName)
+
+        do {
+            try fileMgr.zipItem(at: stagingDir, to: zipURL, shouldKeepParent: false)
+        } catch {
+            try? fileMgr.removeItem(at: outputDir)
+            throw error
+        }
+
+        return (zipURL, outputDir)
     }
 
     @ViewBuilder
@@ -1100,21 +1368,34 @@ private struct CompressedFileRepresentation: Transferable {
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .zip) { archive in
-            let exportURL = InjectorV3.temporaryRoot
-                .appendingPathComponent("Exports_\(UUID().uuidString)", isDirectory: true)
-
             let fileMgr = FileManager.default
-            try fileMgr.createDirectory(at: exportURL, withIntermediateDirectories: true)
+            let stagingDir = InjectorV3.temporaryRoot
+                .appendingPathComponent("Exports_\(UUID().uuidString)", isDirectory: true)
+            let outputDir = InjectorV3.temporaryRoot
+                .appendingPathComponent("ExportZip_\(UUID().uuidString)", isDirectory: true)
 
-            for url in archive.urls {
-                let exportURL = exportURL.appendingPathComponent(url.lastPathComponent)
-                try fileMgr.copyItem(at: url, to: exportURL)
+            try fileMgr.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+            defer {
+                try? fileMgr.removeItem(at: stagingDir)
             }
 
-            let zipURL = InjectorV3.temporaryRoot
-                .appendingPathComponent(archive.name)
+            for url in archive.urls {
+                let destinationURL = stagingDir.appendingPathComponent(url.lastPathComponent)
+                if fileMgr.fileExists(atPath: destinationURL.path) {
+                    try? fileMgr.removeItem(at: destinationURL)
+                }
+                try fileMgr.copyItem(at: url, to: destinationURL)
+            }
 
-            try fileMgr.zipItem(at: exportURL, to: zipURL, shouldKeepParent: false)
+            try fileMgr.createDirectory(at: outputDir, withIntermediateDirectories: true)
+            let zipURL = outputDir.appendingPathComponent(archive.name)
+
+            do {
+                try fileMgr.zipItem(at: stagingDir, to: zipURL, shouldKeepParent: false)
+            } catch {
+                try? fileMgr.removeItem(at: outputDir)
+                throw error
+            }
 
             return SentTransferredFile(zipURL)
         }

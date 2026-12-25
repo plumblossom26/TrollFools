@@ -45,7 +45,13 @@ final class AppListModel: ObservableObject {
     }
 
     static let isLegacyDevice: Bool = { UIScreen.main.fixedCoordinateSpace.bounds.height <= 736.0 }()
-    static let hasTrollStore: Bool = { LSApplicationProxy(forIdentifier: "com.opa334.TrollStore") != nil }()
+    static let hasTrollStore: Bool = {
+        guard let proxy = LSApplicationProxy(forIdentifier: Constants.trollStoreIdentifier) else {
+            return false
+        }
+        return proxy.isInstalled() && proxy.bundleURL() != nil
+    }()
+
     private var _allApplications: [App] = []
     var allApplications: [App] { _allApplications }
 
@@ -61,21 +67,22 @@ final class AppListModel: ObservableObject {
     @Published var activeScopeApps: OrderedDictionary<String, [App]> = [:]
     @Published private(set) var favoriteBids: [String] = []
     @Published private(set) var favoriteApps: [App] = []
+    @Published private(set) var isLoading: Bool = false
+    @Published private(set) var isFilzaInstalled: Bool = false
 
     @Published var unsupportedCount: Int = 0
+    @Published var isRebuildNeeded: Bool = false
 
     private static let favoriteBidsStorageKey = "FavoriteAppBids"
+    private static let favoritesDidChangeNotification = Notification.Name("TrollFools.FavoriteAppBidsDidChange")
 
-    lazy var isFilzaInstalled: Bool = {
-        if let filzaURL {
-            UIApplication.shared.canOpenURL(filzaURL)
-        } else {
-            false
-        }
-    }()
     private let filzaURL = URL(string: "filza://view")
+    private let fetchQueue = DispatchQueue(label: "wiki.qaq.TrollFools.appList.fetch", qos: .userInitiated)
 
-    @Published var isRebuildNeeded: Bool = false
+    private var favoriteBidSet: Set<String> = []
+    private var lastScopedApplications: [App] = []
+    private var reloadGeneration: UInt64 = 0
+    private var pendingReloadCompletions: [() -> Void] = []
 
     private let applicationChanged = PassthroughSubject<Void, Never>()
     private var cancellables = Set<AnyCancellable>()
@@ -84,7 +91,11 @@ final class AppListModel: ObservableObject {
 
     init(selectorURL: URL? = nil) {
         self.selectorURL = selectorURL
-        favoriteBids = UserDefaults.standard.stringArray(forKey: Self.favoriteBidsStorageKey) ?? []
+        App.refreshDisplayScale()
+        let storedFavorites = UserDefaults.standard.stringArray(forKey: Self.favoriteBidsStorageKey) ?? []
+        self.favoriteBids = storedFavorites
+        self.favoriteBidSet = Set(storedFavorites)
+        refreshFilzaAvailability()
         reload()
 
         // Scope changes used to share the search-field throttle, so the scope bar
@@ -99,19 +110,47 @@ final class AppListModel: ObservableObject {
             }
             .store(in: &cancellables)
 
+        // Patched-only toggle applies immediately with zero debounce lag.
         $filter
+            .map(\.showPatchedOnly)
             .removeDuplicates()
             .dropFirst()
-            .throttle(for: 0.5, scheduler: DispatchQueue.main, latest: true)
+            .sink { [weak self] _ in
+                self?.performFilter()
+            }
+            .store(in: &cancellables)
+
+        // Search keyword debounces typing (180ms) while clearing to empty immediately.
+        $filter
+            .map(\.searchKeyword)
+            .removeDuplicates()
+            .dropFirst()
+            .map { keyword -> AnyPublisher<String, Never> in
+                if keyword.isEmpty {
+                    return Just(keyword).eraseToAnyPublisher()
+                }
+                return Just(keyword)
+                    .delay(for: .milliseconds(180), scheduler: DispatchQueue.main)
+                    .eraseToAnyPublisher()
+            }
+            .switchToLatest()
             .sink { [weak self] _ in
                 self?.performFilter()
             }
             .store(in: &cancellables)
 
         applicationChanged
-            .throttle(for: 0.5, scheduler: DispatchQueue.main, latest: true)
+            .debounce(for: .seconds(1.0), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.reload()
+                self?.reload(silent: true)
+            }
+            .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: Self.favoritesDidChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] notification in
+                guard let self, (notification.object as AnyObject?) !== self else { return }
+                self.syncFavoritesFromStorage(shouldUpdateFiltered: true)
             }
             .store(in: &cancellables)
 
@@ -128,13 +167,158 @@ final class AppListModel: ObservableObject {
         if darwinNotifyToken != NOTIFY_TOKEN_INVALID {
             notify_cancel(darwinNotifyToken)
         }
+        let remainingCompletions = pendingReloadCompletions
+        pendingReloadCompletions.removeAll()
+        if !remainingCompletions.isEmpty {
+            DispatchQueue.main.async {
+                remainingCompletions.forEach { $0() }
+            }
+        }
     }
 
-    func reload() {
-        let allApplications = Self.fetchApplications(&unsupportedCount)
-        allApplications.forEach { $0.appList = self }
-        _allApplications = allApplications
-        performFilter()
+    func reload(
+        resetRebuildNeeded: Bool = false,
+        silent: Bool = false,
+        completion: (() -> Void)? = nil
+    ) {
+        let startReload = { [weak self] in
+            guard let self else {
+                completion?()
+                return
+            }
+
+            App.refreshDisplayScale()
+            self.refreshFilzaAvailability()
+            if !silent {
+                self.syncFavoritesFromStorage(shouldUpdateFiltered: false)
+            }
+            if resetRebuildNeeded && self.isRebuildNeeded {
+                self.isRebuildNeeded = false
+            }
+
+            self.reloadGeneration &+= 1
+            let generation = self.reloadGeneration
+            let shouldShowLoading = !silent && self._allApplications.isEmpty
+            if shouldShowLoading && !self.isLoading {
+                self.isLoading = true
+            }
+            if let completion {
+                self.pendingReloadCompletions.append(completion)
+            }
+
+            let existingByBid = Dictionary(
+                uniqueKeysWithValues: self._allApplications.map { ($0.bid, $0) }
+            )
+
+            self.fetchQueue.async { [weak self] in
+                var fetchedUnsupportedCount = 0
+                let fetchedApplications = Self.fetchApplications(&fetchedUnsupportedCount)
+
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    guard self.reloadGeneration == generation else { return }
+
+                    let completions = self.pendingReloadCompletions
+                    self.pendingReloadCompletions.removeAll()
+
+                    // Reuse unchanged App instances so background LaunchServices notifications
+                    // never flash, re-render, or reset scroll position when nothing changed.
+                    var didChange = (self.unsupportedCount != fetchedUnsupportedCount)
+                        || (self._allApplications.count != fetchedApplications.count)
+                    var mergedApplications: [App] = []
+                    mergedApplications.reserveCapacity(fetchedApplications.count)
+
+                    for fetched in fetchedApplications {
+                        if let existing = existingByBid[fetched.bid],
+                           existing.name == fetched.name,
+                           existing.type == fetched.type,
+                           existing.teamID == fetched.teamID,
+                           existing.url == fetched.url,
+                           existing.version == fetched.version,
+                           existing.isInjected == fetched.isInjected,
+                           existing.hasPersistedAssets == fetched.hasPersistedAssets,
+                           existing.isDetached == fetched.isDetached
+                        {
+                            mergedApplications.append(existing)
+                        } else {
+                            fetched.appList = self
+                            mergedApplications.append(fetched)
+                            didChange = true
+                        }
+                    }
+
+                    if !didChange {
+                        // Verify ordering didn't change
+                        for (oldApp, newApp) in zip(self._allApplications, mergedApplications) where oldApp.bid != newApp.bid {
+                            didChange = true
+                            break
+                        }
+                    }
+
+                    if self.isLoading {
+                        self.isLoading = false
+                    }
+
+                    if didChange || !silent || self._allApplications.isEmpty {
+                        self._allApplications = mergedApplications
+                        if self.unsupportedCount != fetchedUnsupportedCount {
+                            self.unsupportedCount = fetchedUnsupportedCount
+                        }
+                        self.performFilter()
+                        App.prewarmIcons(for: mergedApplications)
+                    }
+
+                    completions.forEach { $0() }
+                }
+            }
+        }
+
+        if Thread.isMainThread {
+            startReload()
+        } else {
+            DispatchQueue.main.async(execute: startReload)
+        }
+    }
+
+    @available(iOS 15, *)
+    func reloadAsync(resetRebuildNeeded: Bool = false) async {
+        await withCheckedContinuation { continuation in
+            reload(resetRebuildNeeded: resetRebuildNeeded) {
+                continuation.resume()
+            }
+        }
+    }
+
+    private func refreshFilzaAvailability() {
+        let installed = filzaURL.map { UIApplication.shared.canOpenURL($0) } ?? false
+        if isFilzaInstalled != installed {
+            isFilzaInstalled = installed
+        }
+    }
+
+    private func syncFavoritesFromStorage(shouldUpdateFiltered: Bool) {
+        let stored = UserDefaults.standard.stringArray(forKey: Self.favoriteBidsStorageKey) ?? []
+        if stored != favoriteBids {
+            favoriteBids = stored
+            favoriteBidSet = Set(stored)
+            if shouldUpdateFiltered {
+                rebuildFavoriteApps()
+            }
+        }
+    }
+
+    private func rebuildFavoriteApps() {
+        guard !favoriteBids.isEmpty, !lastScopedApplications.isEmpty else {
+            if !favoriteApps.isEmpty {
+                favoriteApps = []
+            }
+            return
+        }
+        let appByBid = Dictionary(
+            lastScopedApplications.map { ($0.bid, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        favoriteApps = favoriteBids.compactMap { appByBid[$0] }
     }
 
     /// Coalesces scope-driven rebuilds onto the common run-loop modes.
@@ -154,14 +338,12 @@ final class AppListModel: ObservableObject {
         var filteredApplications = _allApplications
 
         if !filter.searchKeyword.isEmpty {
+            let keyword = filter.searchKeyword
+            let compactedKeyword = keyword.components(separatedBy: .whitespaces).joined()
             filteredApplications = filteredApplications.filter {
-                $0.name.localizedCaseInsensitiveContains(filter.searchKeyword) || $0.bid.localizedCaseInsensitiveContains(filter.searchKeyword) ||
-                    (
-                        $0.latinName.localizedCaseInsensitiveContains(
-                            filter.searchKeyword
-                                .components(separatedBy: .whitespaces).joined()
-                        )
-                    )
+                $0.name.localizedCaseInsensitiveContains(keyword)
+                    || $0.bid.localizedCaseInsensitiveContains(keyword)
+                    || $0.latinName.localizedCaseInsensitiveContains(compactedKeyword)
             }
         }
 
@@ -181,28 +363,31 @@ final class AppListModel: ObservableObject {
             scopedApplications = filteredApplications.filter { $0.isFromApple }
         }
 
+        lastScopedApplications = scopedApplications
         activeScopeApps = Self.groupedAppList(scopedApplications)
-        favoriteApps = favoriteBids.compactMap { bid in
-            scopedApplications.first { $0.bid == bid }
-        }
+        rebuildFavoriteApps()
     }
 
     func isFavorite(_ bid: String) -> Bool {
-        favoriteBids.contains(bid)
+        favoriteBidSet.contains(bid)
     }
 
     func toggleFavorite(_ bid: String) {
-        if let index = favoriteBids.firstIndex(of: bid) {
-            favoriteBids.remove(at: index)
+        if favoriteBidSet.contains(bid) {
+            favoriteBidSet.remove(bid)
+            favoriteBids.removeAll { $0 == bid }
         } else {
+            favoriteBidSet.insert(bid)
             favoriteBids.insert(bid, at: 0)
         }
         UserDefaults.standard.set(favoriteBids, forKey: Self.favoriteBidsStorageKey)
-        performFilter()
+        rebuildFavoriteApps()
+        NotificationCenter.default.post(name: Self.favoritesDidChangeNotification, object: self)
     }
 
     private static func fetchApplications(_ unsupportedCount: inout Int) -> [App] {
-        let allApps: [App] = LSApplicationWorkspace.default()
+        var skippedUnsupported = 0
+        let eligibleApps: [App] = LSApplicationWorkspace.default()
             .allApplications()
             .compactMap { proxy in
                 guard let id = proxy.applicationIdentifier(),
@@ -214,12 +399,30 @@ final class AppListModel: ObservableObject {
                     return nil
                 }
 
-                guard !id.hasPrefix("wiki.qaq.") && !id.hasPrefix("com.82flex.") && !id.hasPrefix("ch.xxtou.") else {
+                guard id != Constants.gAppIdentifier
+                    && !id.hasPrefix("wiki.qaq.")
+                    && !id.hasPrefix("com.82flex.")
+                    && !id.hasPrefix("ch.xxtou.") else {
+                    return nil
+                }
+
+                let isUser = appType == "User"
+                let isFromApple = id.hasPrefix("com.apple.")
+                if isUser && isFromApple {
+                    return nil
+                }
+
+                guard url.path.contains("/var/containers/Bundle/Application/") else {
+                    return nil
+                }
+
+                if isUser && !InjectorV3.main.checkIsEligibleAppBundle(url) {
+                    skippedUnsupported += 1
                     return nil
                 }
 
                 let shortVersionString: String? = proxy.shortVersionString()
-                let app = App(
+                return App(
                     bid: id,
                     name: localizedName,
                     type: appType,
@@ -227,25 +430,11 @@ final class AppListModel: ObservableObject {
                     url: url,
                     version: shortVersionString
                 )
-
-                if app.isUser && app.isFromApple {
-                    return nil
-                }
-
-                guard app.isRemovable else {
-                    return nil
-                }
-
-                return app
             }
-
-        let filteredApps = allApps
-            .filter { $0.isSystem || InjectorV3.main.checkIsEligibleAppBundle($0.url) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
 
-        unsupportedCount = allApps.count - filteredApps.count
-
-        return filteredApps
+        unsupportedCount = skippedUnsupported
+        return eligibleApps
     }
 }
 
@@ -259,16 +448,22 @@ extension AppListModel {
         if #available(iOS 16, *) {
             fileURL = filzaURL.appending(path: url.path)
         } else {
-            fileURL = URL(string: filzaURL.absoluteString + (url.path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""))!
+            guard let encodedPath = url.path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+                  let constructed = URL(string: filzaURL.absoluteString + encodedPath)
+            else {
+                return
+            }
+            fileURL = constructed
         }
 
         UIApplication.shared.open(fileURL)
     }
 
     func rebuildIconCache() {
+        isRebuildNeeded = false
         // Sadly, we can't call `trollstorehelper` directly because only TrollStore can launch it without error.
         DispatchQueue.global(qos: .userInitiated).async {
-            LSApplicationWorkspace.default().openApplication(withBundleID: "com.opa334.TrollStore")
+            LSApplicationWorkspace.default().openApplication(withBundleID: Constants.trollStoreIdentifier)
         }
     }
 }

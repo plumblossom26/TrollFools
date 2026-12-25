@@ -6,55 +6,59 @@
 //
 
 import Foundation
+import UIKit
 
 extension App {
+    private struct AdvertisementDescriptor {
+        let descriptionKey: String
+        let nameKey: String
+        let urlString: String
+        let iconName: String
+    }
+
+    private static let advertisementDescriptors: [AdvertisementDescriptor] = [
+        AdvertisementDescriptor(
+            descriptionKey: "Record your phone calls like never before.",
+            nameKey: "TrollRecorder",
+            urlString: "https://havoc.app/package/trollrecorder",
+            iconName: "tricon-default"
+        ),
+        AdvertisementDescriptor(
+            descriptionKey: "Bringing back the most advanced system and security analysis tool.",
+            nameKey: "Reveil",
+            urlString: "https://havoc.app/package/reveil",
+            iconName: "reveil-default"
+        ),
+        AdvertisementDescriptor(
+            descriptionKey: "Full-Fledged Automation Framework for TrollStore.",
+            nameKey: "XXTouch Elite TS",
+            urlString: "https://havoc.app/package/xxtouchelitets",
+            iconName: "elite-default"
+        ),
+        AdvertisementDescriptor(
+            descriptionKey: "Fast, feature-rich VNC server for iOS: remote control made simple.",
+            nameKey: "TrollVNC",
+            urlString: "https://havoc.app/package/trollvnc",
+            iconName: "vnc-default"
+        ),
+        AdvertisementDescriptor(
+            descriptionKey: "Keep your everyday apps ready.",
+            nameKey: "AutoRun",
+            urlString: "https://havoc.app/package/autorun",
+            iconName: "autorun-default"
+        ),
+    ]
+
     static let advertisementApp: App = {
-        [
-            App(
-                bid: NSLocalizedString("Record your phone calls like never before.", comment: ""),
-                name: NSLocalizedString("TrollRecorder", comment: ""),
-                type: "System",
-                teamID: "GXZ23M5TP2",
-                url: URL(string: "https://havoc.app/package/trollrecorder")!,
-                alternateIcon: .init(named: "tricon-default"),
-                isAdvertisement: true
-            ),
-            App(
-                bid: NSLocalizedString("Bringing back the most advanced system and security analysis tool.", comment: ""),
-                name: NSLocalizedString("Reveil", comment: ""),
-                type: "System",
-                teamID: "GXZ23M5TP2",
-                url: URL(string: "https://havoc.app/package/reveil")!,
-                alternateIcon: .init(named: "reveil-default"),
-                isAdvertisement: true
-            ),
-            App(
-                bid: NSLocalizedString("Full-Fledged Automation Framework for TrollStore.", comment: ""),
-                name: NSLocalizedString("XXTouch Elite TS", comment: ""),
-                type: "System",
-                teamID: "GXZ23M5TP2",
-                url: URL(string: "https://havoc.app/package/xxtouchelitets")!,
-                alternateIcon: .init(named: "elite-default"),
-                isAdvertisement: true
-            ),
-            App(
-                bid: NSLocalizedString("Fast, feature-rich VNC server for iOS: remote control made simple.", comment: ""),
-                name: NSLocalizedString("TrollVNC", comment: ""),
-                type: "System",
-                teamID: "GXZ23M5TP2",
-                url: URL(string: "https://havoc.app/package/trollvnc")!,
-                alternateIcon: .init(named: "vnc-default"),
-                isAdvertisement: true
-            ),
-            App(
-                bid: NSLocalizedString("Keep your everyday apps ready.", comment: ""),
-                name: NSLocalizedString("AutoRun", comment: ""),
-                type: "System",
-                teamID: "GXZ23M5TP2",
-                url: URL(string: "https://havoc.app/package/autorun")!,
-                alternateIcon: .init(named: "autorun-default"),
-                isAdvertisement: true
-            ),
-        ].randomElement()!
+        let descriptor = advertisementDescriptors.randomElement()!
+        return App(
+            bid: NSLocalizedString(descriptor.descriptionKey, comment: ""),
+            name: NSLocalizedString(descriptor.nameKey, comment: ""),
+            type: "System",
+            teamID: "GXZ23M5TP2",
+            url: URL(string: descriptor.urlString)!,
+            alternateIcon: UIImage(named: descriptor.iconName),
+            isAdvertisement: true
+        )
     }()
 }

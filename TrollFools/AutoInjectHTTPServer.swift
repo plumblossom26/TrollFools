@@ -168,35 +168,139 @@ enum AutoInjectHTTPParser {
         return parts
     }
 
-    static func decodeChunked(_ raw: Data) -> Data? {
-        let crlf = Data("\r\n".utf8)
-        var output = Data()
-        var cursor = raw.startIndex
-
-        while cursor < raw.endIndex {
-            guard let lineEnd = raw.range(of: crlf, in: cursor ..< raw.endIndex) else {
-                return nil
-            }
-            guard let sizeLine = String(data: raw[cursor ..< lineEnd.lowerBound], encoding: .ascii) else {
-                return nil
-            }
-            let sizeHex = sizeLine.split(separator: ";", maxSplits: 1).first?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            guard let chunkSize = Int(sizeHex, radix: 16) else {
-                return nil
-            }
-            cursor = lineEnd.upperBound
-            if chunkSize == 0 {
-                return output
-            }
-            guard raw.distance(from: cursor, to: raw.endIndex) >= chunkSize + 2 else {
-                return nil
-            }
-            let chunkEnd = raw.index(cursor, offsetBy: chunkSize)
-            output.append(raw[cursor ..< chunkEnd])
-            cursor = raw.index(chunkEnd, offsetBy: 2)
+    static func decodeChunked(_ raw: Data, maxBytes: Int = 256 * 1024 * 1024) -> Data? {
+        var decoder = IncrementalChunkedDecoder(maxBytes: maxBytes)
+        switch decoder.consume(raw) {
+        case let .complete(data):
+            return data
+        case .needMoreData, .error:
+            return nil
         }
-        return nil
+    }
+
+    struct IncrementalChunkedDecoder {
+        enum Result {
+            case needMoreData
+            case complete(Data)
+            case error(statusCode: Int, message: String)
+        }
+
+        private enum Phase {
+            case readingSizeLine
+            case readingChunkData(remaining: Int)
+            case readingChunkCRLF
+            case readingTrailers
+            case done
+            case failed(Int, String)
+        }
+
+        private static let crlf = Data("\r\n".utf8)
+        private static let maxSizeLineLength = 8192
+
+        let maxBytes: Int
+        private var phase: Phase = .readingSizeLine
+        private var pending = Data()
+        private var output = Data()
+
+        init(maxBytes: Int = 256 * 1024 * 1024) {
+            self.maxBytes = max(0, maxBytes)
+        }
+
+        mutating func consume(_ chunk: Data) -> Result {
+            if !chunk.isEmpty {
+                pending.append(chunk)
+            }
+
+            while true {
+                switch phase {
+                case .done:
+                    return .complete(output)
+                case let .failed(code, msg):
+                    return .error(statusCode: code, message: msg)
+
+                case .readingSizeLine:
+                    guard let lineEnd = pending.range(of: Self.crlf) else {
+                        if pending.count > Self.maxSizeLineLength {
+                            phase = .failed(400, "Invalid chunk header")
+                            return .error(statusCode: 400, message: "Invalid chunk header")
+                        }
+                        return .needMoreData
+                    }
+                    guard let sizeLine = String(data: pending[pending.startIndex ..< lineEnd.lowerBound], encoding: .ascii) else {
+                        phase = .failed(400, "Invalid chunk header")
+                        return .error(statusCode: 400, message: "Invalid chunk header")
+                    }
+                    let sizeHex = sizeLine.split(separator: ";", maxSplits: 1).first?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    guard !sizeHex.isEmpty,
+                          sizeHex.allSatisfy(\.isHexDigit),
+                          let chunkSize = Int(sizeHex, radix: 16),
+                          chunkSize >= 0
+                    else {
+                        phase = .failed(400, "Invalid chunk size")
+                        return .error(statusCode: 400, message: "Invalid chunk size")
+                    }
+                    guard chunkSize <= maxBytes, chunkSize <= maxBytes - output.count else {
+                        phase = .failed(413, "Payload too large")
+                        return .error(statusCode: 413, message: "Payload too large")
+                    }
+                    pending.removeSubrange(pending.startIndex ..< lineEnd.upperBound)
+                    if chunkSize == 0 {
+                        phase = .readingTrailers
+                    } else {
+                        phase = .readingChunkData(remaining: chunkSize)
+                    }
+
+                case let .readingChunkData(remaining):
+                    guard !pending.isEmpty else {
+                        return .needMoreData
+                    }
+                    let take = min(remaining, pending.count)
+                    let endIdx = pending.index(pending.startIndex, offsetBy: take)
+                    output.append(pending[pending.startIndex ..< endIdx])
+                    pending.removeSubrange(pending.startIndex ..< endIdx)
+                    let left = remaining - take
+                    if left == 0 {
+                        phase = .readingChunkCRLF
+                    } else {
+                        phase = .readingChunkData(remaining: left)
+                        return .needMoreData
+                    }
+
+                case .readingChunkCRLF:
+                    guard pending.count >= 2 else {
+                        return .needMoreData
+                    }
+                    let endIdx = pending.index(pending.startIndex, offsetBy: 2)
+                    guard pending[pending.startIndex ..< endIdx] == Self.crlf else {
+                        phase = .failed(400, "Malformed chunk framing")
+                        return .error(statusCode: 400, message: "Malformed chunk framing")
+                    }
+                    pending.removeSubrange(pending.startIndex ..< endIdx)
+                    phase = .readingSizeLine
+
+                case .readingTrailers:
+                    if pending.count >= 2,
+                       pending[pending.startIndex ..< pending.index(pending.startIndex, offsetBy: 2)] == Self.crlf
+                    {
+                        pending.removeSubrange(pending.startIndex ..< pending.index(pending.startIndex, offsetBy: 2))
+                        phase = .done
+                        return .complete(output)
+                    }
+                    let trailerEndMarker = Data("\r\n\r\n".utf8)
+                    if let trailerEnd = pending.range(of: trailerEndMarker) {
+                        pending.removeSubrange(pending.startIndex ..< trailerEnd.upperBound)
+                        phase = .done
+                        return .complete(output)
+                    }
+                    if pending.count > 65536 {
+                        phase = .failed(400, "Chunk trailers too large")
+                        return .error(statusCode: 400, message: "Chunk trailers too large")
+                    }
+                    return .needMoreData
+                }
+            }
+        }
     }
 
     private static func extractBoundary(from contentType: String) -> String? {
@@ -306,14 +410,29 @@ final class AutoInjectHTTPServer {
     }
 
     private static let maxBodyBytes = 256 * 1024 * 1024 // 256 MB
+    private static let connectionIdleTimeoutSeconds: TimeInterval = 30.0
     private static let headerSeparator = Data("\r\n\r\n".utf8)
 
     private let queue = DispatchQueue(label: "wiki.qaq.TrollFools.autoInject.httpServer", qos: .userInitiated)
     private var listener: NWListener?
     private var activePort: UInt16 = 0
+    private var activeConnections = [ObjectIdentifier: ConnectionContext]()
 
     var onStateChange: ((State) -> Void)?
     var requestHandler: ((AutoInjectHTTPRequest, @escaping (AutoInjectHTTPResponse) -> Void) -> Void)?
+
+    deinit {
+        listener?.stateUpdateHandler = nil
+        listener?.newConnectionHandler = nil
+        listener?.cancel()
+        for ctx in activeConnections.values {
+            ctx.idleTimer?.cancel()
+            ctx.idleTimer = nil
+            ctx.finished = true
+            ctx.connection.cancel()
+        }
+        activeConnections.removeAll()
+    }
 
     func start(port: UInt16) {
         queue.async { [weak self] in
@@ -330,7 +449,7 @@ final class AutoInjectHTTPServer {
     private func startOnQueue(port: UInt16) {
         if let existing = listener, activePort == port {
             switch existing.state {
-            case .ready, .setup, .waiting:
+            case .ready, .setup:
                 return
             default:
                 break
@@ -359,12 +478,14 @@ final class AutoInjectHTTPServer {
                 case .ready:
                     self.notifyState(.listening(port))
                 case let .waiting(error):
+                    self.teardownListener()
                     self.notifyState(.failed(error.localizedDescription))
                 case let .failed(error):
-                    self.listener?.cancel()
-                    self.listener = nil
+                    self.teardownListener()
                     self.notifyState(.failed(error.localizedDescription))
                 case .cancelled:
+                    self.listener = nil
+                    self.activePort = 0
                     self.notifyState(.stopped)
                 default:
                     break
@@ -372,7 +493,11 @@ final class AutoInjectHTTPServer {
             }
 
             newListener.newConnectionHandler = { [weak self] connection in
-                self?.handleNewConnection(connection)
+                guard let self else {
+                    connection.cancel()
+                    return
+                }
+                self.handleNewConnection(connection)
             }
 
             newListener.start(queue: queue)
@@ -381,12 +506,23 @@ final class AutoInjectHTTPServer {
         }
     }
 
-    private func stopOnQueue(notify: Bool = true) {
+    private func teardownListener() {
         listener?.stateUpdateHandler = nil
         listener?.newConnectionHandler = nil
         listener?.cancel()
         listener = nil
         activePort = 0
+    }
+
+    private func stopOnQueue(notify: Bool = true) {
+        teardownListener()
+        for ctx in activeConnections.values {
+            ctx.idleTimer?.cancel()
+            ctx.idleTimer = nil
+            ctx.finished = true
+            ctx.connection.cancel()
+        }
+        activeConnections.removeAll()
         if notify {
             notifyState(.stopped)
         }
@@ -400,8 +536,50 @@ final class AutoInjectHTTPServer {
 
     private func handleNewConnection(_ connection: NWConnection) {
         let context = ConnectionContext(connection: connection)
+        let key = ObjectIdentifier(context)
+        activeConnections[key] = context
+        resetIdleTimer(for: context)
         connection.start(queue: queue)
         receiveNextChunk(context)
+    }
+
+    private func resetIdleTimer(for ctx: ConnectionContext) {
+        ctx.idleTimer?.cancel()
+        guard !ctx.finished else {
+            ctx.idleTimer = nil
+            return
+        }
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + Self.connectionIdleTimeoutSeconds)
+        timer.setEventHandler { [weak self, weak ctx] in
+            guard let ctx else { return }
+            if let self {
+                self.closeConnection(ctx)
+            } else {
+                ctx.idleTimer?.cancel()
+                ctx.idleTimer = nil
+                ctx.finished = true
+                ctx.connection.cancel()
+            }
+        }
+        ctx.idleTimer = timer
+        timer.resume()
+    }
+
+    private func untrackConnection(_ ctx: ConnectionContext) {
+        ctx.idleTimer?.cancel()
+        ctx.idleTimer = nil
+        activeConnections.removeValue(forKey: ObjectIdentifier(ctx))
+    }
+
+    private func closeConnection(_ ctx: ConnectionContext) {
+        guard !ctx.finished else {
+            untrackConnection(ctx)
+            return
+        }
+        ctx.finished = true
+        untrackConnection(ctx)
+        ctx.connection.cancel()
     }
 
     private final class ConnectionContext {
@@ -412,11 +590,12 @@ final class AutoInjectHTTPServer {
         var path = "/"
         var queryItems = [String: String]()
         var headers = [String: String]()
-        var bodyStartIndex: Data.Index = 0
         var expectedContentLength: Int?
         var isChunked = false
+        var chunkedDecoder: AutoInjectHTTPParser.IncrementalChunkedDecoder?
         var sentContinue = false
         var finished = false
+        var idleTimer: DispatchSourceTimer?
 
         init(connection: NWConnection) {
             self.connection = connection
@@ -427,13 +606,23 @@ final class AutoInjectHTTPServer {
         guard !ctx.finished else { return }
 
         ctx.connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
-            guard let self, !ctx.finished else { return }
+            guard let self else {
+                ctx.idleTimer?.cancel()
+                ctx.idleTimer = nil
+                ctx.finished = true
+                ctx.connection.cancel()
+                return
+            }
+            guard !ctx.finished else { return }
 
             if let data, !data.isEmpty {
-                ctx.buffer.append(data)
+                self.resetIdleTimer(for: ctx)
             }
 
             if !ctx.headerParsed {
+                if let data, !data.isEmpty {
+                    ctx.buffer.append(data)
+                }
                 if let sepRange = ctx.buffer.range(of: Self.headerSeparator) {
                     let headerData = ctx.buffer[ctx.buffer.startIndex ..< sepRange.lowerBound]
                     guard let parsed = self.parseRequestHead(headerData) else {
@@ -445,18 +634,27 @@ final class AutoInjectHTTPServer {
                     ctx.path = parsed.path
                     ctx.queryItems = parsed.queryItems
                     ctx.headers = parsed.headers
-                    ctx.bodyStartIndex = sepRange.upperBound
 
-                    if let lengthStr = ctx.headers["content-length"], let length = Int(lengthStr) {
+                    let initialBodyRemainder = Data(ctx.buffer[sepRange.upperBound ..< ctx.buffer.endIndex])
+                    ctx.buffer.removeAll(keepingCapacity: false)
+
+                    if let te = ctx.headers["transfer-encoding"]?.lowercased(), te.contains("chunked") {
+                        ctx.isChunked = true
+                        ctx.chunkedDecoder = AutoInjectHTTPParser.IncrementalChunkedDecoder(maxBytes: Self.maxBodyBytes)
+                    } else if let lengthStr = ctx.headers["content-length"] {
+                        let trimmedLength = lengthStr.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmedLength.isEmpty,
+                              trimmedLength.allSatisfy(\.isNumber),
+                              let length = Int(trimmedLength)
+                        else {
+                            self.sendResponse(.error("Invalid Content-Length header", statusCode: 400), on: ctx)
+                            return
+                        }
                         if length < 0 || length > Self.maxBodyBytes {
                             self.sendResponse(.error("Payload too large", statusCode: 413), on: ctx)
                             return
                         }
                         ctx.expectedContentLength = length
-                    }
-
-                    if let te = ctx.headers["transfer-encoding"]?.lowercased(), te.contains("chunked") {
-                        ctx.isChunked = true
                     }
 
                     if !ctx.sentContinue,
@@ -467,54 +665,100 @@ final class AutoInjectHTTPServer {
                         let cont = Data("HTTP/1.1 100 Continue\r\n\r\n".utf8)
                         ctx.connection.send(content: cont, completion: .contentProcessed { _ in })
                     }
+
+                    if !initialBodyRemainder.isEmpty {
+                        if ctx.isChunked {
+                            if self.feedChunkedData(initialBodyRemainder, into: ctx) {
+                                return
+                            }
+                        } else {
+                            ctx.buffer.append(initialBodyRemainder)
+                        }
+                    }
                 } else if ctx.buffer.count > 65536 {
                     self.sendResponse(.error("HTTP header too large", statusCode: 400), on: ctx)
                     return
                 }
-            }
-
-            if ctx.headerParsed {
-                let currentBodyLength = ctx.buffer.distance(from: ctx.bodyStartIndex, to: ctx.buffer.endIndex)
-                if currentBodyLength > Self.maxBodyBytes {
-                    self.sendResponse(.error("Payload too large", statusCode: 413), on: ctx)
-                    return
-                }
-
+            } else if let data, !data.isEmpty {
                 if ctx.isChunked {
-                    let rawBody = Data(ctx.buffer[ctx.bodyStartIndex ..< ctx.buffer.endIndex])
-                    if let decoded = AutoInjectHTTPParser.decodeChunked(rawBody) {
-                        self.dispatchRequest(ctx, body: decoded)
-                        return
-                    }
-                } else if let expected = ctx.expectedContentLength {
-                    if currentBodyLength >= expected {
-                        let endIndex = ctx.buffer.index(ctx.bodyStartIndex, offsetBy: expected)
-                        let body = Data(ctx.buffer[ctx.bodyStartIndex ..< endIndex])
-                        self.dispatchRequest(ctx, body: body)
+                    if self.feedChunkedData(data, into: ctx) {
                         return
                     }
                 } else {
-                    // No Content-Length and not chunked
-                    let body = Data(ctx.buffer[ctx.bodyStartIndex ..< ctx.buffer.endIndex])
-                    if isComplete || ctx.method == "GET" || ctx.method == "HEAD" || ctx.method == "OPTIONS" || currentBodyLength == 0 {
-                        self.dispatchRequest(ctx, body: body)
+                    ctx.buffer.append(data)
+                }
+            }
+
+            if ctx.headerParsed {
+                if !ctx.isChunked {
+                    if ctx.buffer.count > Self.maxBodyBytes {
+                        self.sendResponse(.error("Payload too large", statusCode: 413), on: ctx)
                         return
+                    }
+
+                    if let expected = ctx.expectedContentLength {
+                        if ctx.buffer.count >= expected {
+                            let body = ctx.buffer.count == expected
+                                ? ctx.buffer
+                                : Data(ctx.buffer.prefix(expected))
+                            ctx.buffer.removeAll(keepingCapacity: false)
+                            self.dispatchRequest(ctx, body: body)
+                            return
+                        }
+                    } else {
+                        // No Content-Length and not chunked
+                        if isComplete || ctx.method == "GET" || ctx.method == "HEAD" || ctx.method == "OPTIONS" || ctx.buffer.isEmpty {
+                            let body = ctx.buffer
+                            ctx.buffer.removeAll(keepingCapacity: false)
+                            self.dispatchRequest(ctx, body: body)
+                            return
+                        }
                     }
                 }
             }
 
             if isComplete || error != nil {
-                if ctx.headerParsed {
-                    let body = Data(ctx.buffer[ctx.bodyStartIndex ..< ctx.buffer.endIndex])
-                    self.dispatchRequest(ctx, body: body)
+                if error != nil {
+                    self.closeConnection(ctx)
+                } else if ctx.headerParsed {
+                    if ctx.isChunked {
+                        self.sendResponse(.error("Incomplete chunked request body", statusCode: 400), on: ctx)
+                    } else if let expected = ctx.expectedContentLength, ctx.buffer.count < expected {
+                        self.sendResponse(.error("Incomplete request body", statusCode: 400), on: ctx)
+                    } else {
+                        let body = ctx.buffer
+                        ctx.buffer.removeAll(keepingCapacity: false)
+                        self.dispatchRequest(ctx, body: body)
+                    }
                 } else {
-                    ctx.finished = true
-                    ctx.connection.cancel()
+                    self.closeConnection(ctx)
                 }
                 return
             }
 
             self.receiveNextChunk(ctx)
+        }
+    }
+
+    /// Feeds incremental bytes into the chunked decoder. Returns `true` if the connection was handled (dispatched or errored).
+    private func feedChunkedData(_ data: Data, into ctx: ConnectionContext) -> Bool {
+        guard var decoder = ctx.chunkedDecoder else {
+            sendResponse(.error("Invalid chunked transfer state", statusCode: 400), on: ctx)
+            return true
+        }
+        let result = decoder.consume(data)
+        ctx.chunkedDecoder = decoder
+        switch result {
+        case .needMoreData:
+            return false
+        case let .complete(body):
+            ctx.chunkedDecoder = nil
+            dispatchRequest(ctx, body: body)
+            return true
+        case let .error(code, message):
+            ctx.chunkedDecoder = nil
+            sendResponse(.error(message, statusCode: code), on: ctx)
+            return true
         }
     }
 
@@ -560,6 +804,8 @@ final class AutoInjectHTTPServer {
     private func dispatchRequest(_ ctx: ConnectionContext, body: Data) {
         guard !ctx.finished else { return }
         ctx.finished = true
+        ctx.idleTimer?.cancel()
+        ctx.idleTimer = nil
 
         let request = AutoInjectHTTPRequest(
             method: ctx.method,
@@ -576,30 +822,52 @@ final class AutoInjectHTTPServer {
                 contentType: "text/plain",
                 body: Data()
             )
-            finishSend(response, on: ctx.connection)
+            finishSend(response, on: ctx)
             return
         }
 
         guard let handler = requestHandler else {
-            finishSend(.error("No handler configured", statusCode: 500), on: ctx.connection)
+            finishSend(.error("No handler configured", statusCode: 500), on: ctx)
             return
         }
 
+        let connection = ctx.connection
+        let key = ObjectIdentifier(ctx)
         handler(request) { [weak self] response in
-            self?.finishSend(response, on: ctx.connection)
+            Self.sendAndClose(response, on: connection) { [weak self] in
+                self?.queue.async { [weak self] in
+                    self?.activeConnections.removeValue(forKey: key)
+                }
+            }
         }
     }
 
     private func sendResponse(_ response: AutoInjectHTTPResponse, on ctx: ConnectionContext) {
         guard !ctx.finished else { return }
         ctx.finished = true
-        finishSend(response, on: ctx.connection)
+        ctx.idleTimer?.cancel()
+        ctx.idleTimer = nil
+        finishSend(response, on: ctx)
     }
 
-    private func finishSend(_ response: AutoInjectHTTPResponse, on connection: NWConnection) {
+    private func finishSend(_ response: AutoInjectHTTPResponse, on ctx: ConnectionContext) {
+        let key = ObjectIdentifier(ctx)
+        Self.sendAndClose(response, on: ctx.connection) { [weak self] in
+            self?.queue.async { [weak self] in
+                self?.activeConnections.removeValue(forKey: key)
+            }
+        }
+    }
+
+    private static func sendAndClose(
+        _ response: AutoInjectHTTPResponse,
+        on connection: NWConnection,
+        onFinished: @escaping () -> Void
+    ) {
         let data = response.serialized()
         connection.send(content: data, isComplete: true, completion: .contentProcessed { _ in
             connection.cancel()
+            onFinished()
         })
     }
 }

@@ -66,14 +66,16 @@ struct PlugInDependencyReport {
 extension InjectorV3 {
     static func plugInDependencyReport(bundleURL: URL, bid: String, plugIn: InjectedPlugIn) -> PlugInDependencyReport {
         let kind = plugInKind(of: plugIn.url)
-        let binaries = plugInBinaries(of: plugIn.url).map { binary -> PlugInDependencyReport.Binary in
-            PlugInDependencyReport.Binary(
+        let binaryURLs = plugInBinaries(of: plugIn.url)
+        let binaries = binaryURLs.map { binary -> PlugInDependencyReport.Binary in
+            let info = inspectMachO(of: binary)
+            return PlugInDependencyReport.Binary(
                 title: relativePath(of: binary, to: plugIn.url),
-                installName: installName(of: binary),
-                libraries: linkedLibraries(of: binary).sorted(by: libraryComesFirst)
+                installName: info.installName,
+                libraries: info.libraries.sorted(by: libraryComesFirst)
             )
         }
-        let ownPaths = Set(plugInBinaries(of: plugIn.url).map { $0.standardizedFileURL.path })
+        let ownPaths = Set(binaryURLs.map { canonicalPath(of: $0) })
         let hosts = plugIn.isEnabled
             ? injectionHosts(bundleURL: bundleURL, plugInURL: plugIn.url, excluding: ownPaths)
             : []
@@ -90,10 +92,10 @@ extension InjectorV3 {
 
     /// Where a live plug-in should be inserted again so a replacement stays on the same host.
     static func replacementInjectionPlan(bundleURL: URL, plugInURL: URL) -> PlugInReplacementPlan? {
-        let ownPaths = Set(plugInBinaries(of: plugInURL).map { $0.standardizedFileURL.path })
+        let ownPaths = Set(plugInBinaries(of: plugInURL).map { canonicalPath(of: $0) })
         let injected = injectionHosts(bundleURL: bundleURL, plugInURL: plugInURL, excluding: ownPaths)
             .filter(\.wasInjected)
-        let main = Bundle(url: bundleURL)?.executableURL?.standardizedFileURL.path
+        let main = executable(in: bundleURL).map { canonicalPath(of: $0) }
         for host in injected {
             if host.machoPath == main {
                 return PlugInReplacementPlan(preference: .standard, forcesMainExecutable: true)
@@ -103,6 +105,10 @@ extension InjectorV3 {
             }
         }
         return nil
+    }
+
+    private static func canonicalPath(of url: URL) -> String {
+        url.resolvingSymlinksInPath().standardizedFileURL.path
     }
 
     private static func plugInKind(of url: URL) -> PlugInDependencyReport.PlugInKind {
@@ -161,8 +167,11 @@ extension InjectorV3 {
                     found.append(executable)
                 }
                 enumerator.skipDescendants()
-            } else if ext.isEmpty, InjectorV3.main.isMachO(url) {
-                found.append(url)
+            } else if ext.isEmpty {
+                let values = try? url.resourceValues(forKeys: [.isRegularFileKey])
+                if values?.isRegularFile == true, InjectorV3.main.isMachO(url) {
+                    found.append(url)
+                }
             }
         }
         return found
@@ -199,7 +208,7 @@ extension InjectorV3 {
         var hosts = [PlugInDependencyReport.Host]()
         var seen = Set<String>()
         for macho in referenceCandidates(in: bundleURL) {
-            let path = macho.standardizedFileURL.path
+            let path = canonicalPath(of: macho)
             if ownPaths.contains(path) {
                 continue
             }
@@ -210,13 +219,10 @@ extension InjectorV3 {
             }
 
             let backup = alternateURL(for: macho)
-            let originalPaths: Set<String>
-            if FileManager.default.fileExists(atPath: backup.path) {
-                originalPaths = Set(linkedLibraries(of: backup).map(\.path))
-            } else {
-                originalPaths = []
-            }
             let hasBackup = FileManager.default.fileExists(atPath: backup.path)
+            let originalPaths: Set<String> = hasBackup
+                ? Set(linkedLibraries(of: backup).map(\.path))
+                : []
 
             for library in current where loadPath(library.path, references: plugInURL) {
                 let wasInjected = hasBackup && !originalPaths.contains(library.path)
@@ -247,7 +253,7 @@ extension InjectorV3 {
         var seen = Set<String>()
 
         func append(_ url: URL) {
-            let path = url.standardizedFileURL.path
+            let path = canonicalPath(of: url)
             guard seen.insert(path).inserted else {
                 return
             }
@@ -257,14 +263,14 @@ extension InjectorV3 {
             urls.append(url)
         }
 
-        if let executable = Bundle(url: bundleURL)?.executableURL {
+        if let executable = executable(in: bundleURL) {
             append(executable)
         }
 
         let frameworks = bundleURL.appendingPathComponent("Frameworks")
         if let children = try? FileManager.default.contentsOfDirectory(
             at: frameworks,
-            includingPropertiesForKeys: nil,
+            includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey],
             options: [.skipsHiddenFiles]
         ) {
             for child in children {
@@ -273,8 +279,11 @@ extension InjectorV3 {
                     append(child)
                 } else if ext == "framework", let executable = executable(in: child) {
                     append(executable)
-                } else if ext.isEmpty, InjectorV3.main.isMachO(child) {
-                    append(child)
+                } else if ext.isEmpty {
+                    let values = try? child.resourceValues(forKeys: [.isRegularFileKey])
+                    if values?.isRegularFile == true, InjectorV3.main.isMachO(child) {
+                        append(child)
+                    }
                 }
             }
         }
@@ -282,10 +291,22 @@ extension InjectorV3 {
         let suffix = ".\(alternateSuffix)"
         if let enumerator = FileManager.default.enumerator(
             at: frameworks,
-            includingPropertiesForKeys: nil,
+            includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey],
             options: [.skipsHiddenFiles]
         ) {
             while let url = enumerator.nextObject() as? URL {
+                if enumerator.level > 4 {
+                    enumerator.skipDescendants()
+                    continue
+                }
+                let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey])
+                if enumerator.level == 2 && values?.isDirectory == true && url.lastPathComponent != "Versions" {
+                    enumerator.skipDescendants()
+                    continue
+                }
+                guard values?.isRegularFile == true else {
+                    continue
+                }
                 let name = url.lastPathComponent
                 guard name.hasSuffix(suffix) else {
                     continue
@@ -302,12 +323,13 @@ extension InjectorV3 {
     }
 
     private static func topLevelHostName(machoPath: String, bundleURL: URL) -> String? {
-        let frameworks = bundleURL.appendingPathComponent("Frameworks").standardizedFileURL.path
+        let normalizedMachoPath = canonicalPath(of: URL(fileURLWithPath: machoPath))
+        let frameworks = canonicalPath(of: bundleURL.appendingPathComponent("Frameworks"))
         let prefix = frameworks.hasSuffix("/") ? frameworks : frameworks + "/"
-        guard machoPath.hasPrefix(prefix) else {
+        guard normalizedMachoPath.hasPrefix(prefix) else {
             return nil
         }
-        let parts = machoPath.dropFirst(prefix.count).split(separator: "/").map(String.init)
+        let parts = normalizedMachoPath.dropFirst(prefix.count).split(separator: "/").map(String.init)
         guard let first = parts.first else {
             return nil
         }
@@ -322,8 +344,8 @@ extension InjectorV3 {
     }
 
     private static func hostTitle(of macho: URL, bundleURL: URL) -> String {
-        if let executable = Bundle(url: bundleURL)?.executableURL,
-           macho.standardizedFileURL.path == executable.standardizedFileURL.path
+        if let executable = executable(in: bundleURL),
+           canonicalPath(of: macho) == canonicalPath(of: executable)
         {
             return NSLocalizedString("Main Executable", comment: "")
         }
@@ -339,12 +361,13 @@ extension InjectorV3 {
         return parts.last == plugInURL.lastPathComponent
     }
 
-    private static func linkedLibraries(of target: URL) -> [PlugInDependencyReport.Library] {
+    private static func inspectMachO(of target: URL) -> (installName: String?, libraries: [PlugInDependencyReport.Library]) {
         guard let file = try? MachOKit.loadFromFile(url: target) else {
-            return []
+            return (nil, [])
         }
 
-        var result = [PlugInDependencyReport.Library]()
+        var installName: String?
+        var libraries = [PlugInDependencyReport.Library]()
         var seen = Set<String>()
 
         func consume<S: Sequence>(_ commands: S, _ image: MachOFile) where S.Element == LoadCommand {
@@ -352,6 +375,14 @@ extension InjectorV3 {
                 let kind: PlugInDependencyReport.LinkKind
                 let name: String
                 switch command {
+                case let .idDylib(command):
+                    if installName == nil {
+                        let candidate = command.dylib(in: image).name
+                        if !candidate.isEmpty {
+                            installName = candidate
+                        }
+                    }
+                    continue
                 case let .loadDylib(command):
                     kind = .required
                     name = command.dylib(in: image).name
@@ -373,7 +404,7 @@ extension InjectorV3 {
                 guard seen.insert("\(kind.rawValue)\n\(name)").inserted else {
                     continue
                 }
-                result.append(PlugInDependencyReport.Library(path: name, kind: kind))
+                libraries.append(PlugInDependencyReport.Library(path: name, kind: kind))
             }
         }
 
@@ -382,51 +413,22 @@ extension InjectorV3 {
             consume(image.loadCommands, image)
         case let .fat(fat):
             guard let images = try? fat.machOFiles() else {
-                return []
+                return (nil, [])
             }
             for image in images {
                 consume(image.loadCommands, image)
             }
         }
-        return result
+        return (installName, libraries)
     }
 
-    private static func installName(of target: URL) -> String? {
-        guard let file = try? MachOKit.loadFromFile(url: target) else {
-            return nil
-        }
-
-        func find<S: Sequence>(_ commands: S, _ image: MachOFile) -> String? where S.Element == LoadCommand {
-            for command in commands {
-                if case let .idDylib(command) = command {
-                    let name = command.dylib(in: image).name
-                    if !name.isEmpty {
-                        return name
-                    }
-                }
-            }
-            return nil
-        }
-
-        switch file {
-        case let .machO(image):
-            return find(image.loadCommands, image)
-        case let .fat(fat):
-            guard let images = try? fat.machOFiles() else {
-                return nil
-            }
-            for image in images {
-                if let name = find(image.loadCommands, image) {
-                    return name
-                }
-            }
-            return nil
-        }
+    private static func linkedLibraries(of target: URL) -> [PlugInDependencyReport.Library] {
+        inspectMachO(of: target).libraries
     }
 
     private static func relativePath(of url: URL, to root: URL) -> String {
-        let path = url.standardizedFileURL.path
-        let base = root.standardizedFileURL.path
+        let path = canonicalPath(of: url)
+        let base = canonicalPath(of: root)
         if path == base {
             return url.lastPathComponent
         }

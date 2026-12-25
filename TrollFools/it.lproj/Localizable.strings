@@ -1,14 +1,14 @@
 /* No comment provided by engineer. */
-"%@ exited with code %d" = "%@ uscito col codice %d";
+"%@ exited with code %d" = "%@ è uscito con codice %d";
 
 /* StripedTextTableViewController */
-"%@ rows not loaded" = "%@ rows non caricati";
+"%@ rows not loaded" = "%@ righe non caricate";
 
 /* No comment provided by engineer. */
-"%@ terminated with signal %d" = "%@ terminato col segnale %d";
+"%@ terminated with signal %d" = "%@ è terminato con il segnale %d";
 
-/* TODO */
-"%ld Plug-Ins of “%@”" = "%1$ld Plug-Ins of “%2$@”";
+/* No comment provided by engineer. */
+"%ld Plug-Ins of “%@”" = "%1$ld plug-in di “%2$@”";
 
 /* No comment provided by engineer. */
 "Advanced Injection" = "Iniezione avanzata";
@@ -17,58 +17,58 @@
 "Smart Mode" = "Modalità smart";
 
 /* No comment provided by engineer. */
-"Advanced Settings" = "Impostazioni Avanzate";
+"Advanced Settings" = "Impostazioni avanzate";
 
 /* No comment provided by engineer. */
-"When enabled, plug-ins default to ProtobufLite. If ProtobufLite3 is present, they default to that instead. Plug-ins that do not need it stay on the main executable. Smart Mode reuses each plug-in’s first choice next time without asking." = "Se attivo, i plug-in usano ProtobufLite per impostazione predefinita. Se c’è ProtobufLite3, usano quello. I plug-in che non ne hanno bisogno restano sull’eseguibile principale. La modalità smart riusa la prima scelta senza chiedere di nuovo.";
+"When enabled, plug-ins default to ProtobufLite. If ProtobufLite3 is present, they default to that instead. Plug-ins that do not need it stay on the main executable. Smart Mode reuses each plug-in’s first choice next time without asking." = "Se attivo, i plug-in usano ProtobufLite per impostazione predefinita. Se è presente ProtobufLite3, usano quello. I plug-in che non ne hanno bisogno restano sull’eseguibile principale. La modalità smart riusa la prima scelta di ciascun plug-in senza chiedere di nuovo.";
 
 /* No comment provided by engineer. */
-"Advertisement" = "Advertisement";
-
-/* TODO */
-"After an app upgrade, injected plug-ins turn off. Use Quick Actions, then Restore Last Enabled, to turn the ones that were on back on in the same place." = "Dopo un aggiornamento, i plug-in iniettati vengono disattivati. Usa Azioni rapide e poi Ripristina precedenti per riattivare quelli che erano accesi, nella stessa posizione.";
-
-/* TODO */
-"All" = "All";
-
-/* TODO */
-"All Applications" = "All Applications";
+"Advertisement" = "Pubblicità";
 
 /* No comment provided by engineer. */
-"And %d more unsupported user applications." = "E %d più non supportate dalle applicazioni.";
+"After an app upgrade, injected plug-ins turn off. Use Quick Actions, then Restore Last Enabled, to turn the ones that were on back on in the same place." = "Dopo un aggiornamento dell’app, i plug-in iniettati vengono disattivati. Usa Azioni rapide e poi Ripristina precedenti per riattivare quelli che erano accesi nella stessa posizione.";
 
-/* TODO */
-"Are you sure you want to eject all plug-ins? This action cannot be undone." = "Are you sure you want to eject all plug-ins? This action cannot be undone.";
+/* No comment provided by engineer. */
+"All" = "Tutte";
+
+/* No comment provided by engineer. */
+"All Applications" = "Tutte le applicazioni";
+
+/* No comment provided by engineer. */
+"And %d more unsupported user applications." = "E altre %d applicazioni utente non supportate.";
+
+/* No comment provided by engineer. */
+"Are you sure you want to eject all plug-ins? This action cannot be undone." = "Sei sicuro di voler espellere tutti i plug-in? Questa azione non può essere annullata.";
 
 /* No comment provided by engineer. */
 "AutoRun" = "AutoRun";
 
 /* No comment provided by engineer. */
-"Bringing back the most advanced system and security analysis tool." = "Portiamo indietro il più avanzato strumento di analisi di sistema e della sicurezza.";
-
-/* TODO */
-"Buy our paid products to support us if you like TrollFools!" = "Buy our paid products to support us if you like TrollFools!";
-
-/* StripedTextTableViewController */
-"Cancel" = "Cancella";
+"Bringing back the most advanced system and security analysis tool." = "Il ritorno del più avanzato strumento di analisi di sistema e sicurezza.";
 
 /* No comment provided by engineer. */
-"Cannot parse text with UTF-8 encoding: “%@”." = "Impossibile usare il testo con la codifica UTF-8: “%@”.";
+"Buy our paid products to support us if you like TrollFools!" = "Acquista i nostri prodotti a pagamento per supportarci se ti piace TrollFools!";
+
+/* StripedTextTableViewController */
+"Cancel" = "Annulla";
+
+/* No comment provided by engineer. */
+"Cannot parse text with UTF-8 encoding: “%@”." = "Impossibile analizzare il testo con codifica UTF-8: “%@”.";
 
 /* No comment provided by engineer. */
 "Completed" = "Completato";
 
-/* TODO */
-"Completed with compatibility mode. The plug-in may start working after opening some app features." = "Completed with compatibility mode. The plug-in may start working after opening some app features.";
+/* No comment provided by engineer. */
+"Completed with compatibility mode. The plug-in may start working after opening some app features." = "Completato in modalità compatibilità. Il plug-in potrebbe iniziare a funzionare dopo aver aperto alcune funzioni dell’app.";
 
 /* StripedTextTableViewController */
 "Confirm" = "Conferma";
 
-/* TODO */
-"Continue" = "Continue";
+/* No comment provided by engineer. */
+"Continue" = "Continua";
 
-/* TODO */
-"Continue and Don’t Show Again" = "Continue and Don’t Show Again";
+/* No comment provided by engineer. */
+"Continue and Don’t Show Again" = "Continua e non mostrare più";
 
 /* StripedTextTableViewController */
 "Copy" = "Copia";
@@ -76,83 +76,83 @@
 /* No comment provided by engineer. */
 "Copyright" = "Copyright";
 
-/* TODO */
-"Disable All" = "Disable All";
+/* No comment provided by engineer. */
+"Disable All" = "Disattiva tutti";
 
 /* StripedTextTableViewController */
-"Do you want to clear this log file “%@”?" = "Vuoi cancellare questo log “%@”?";
+"Do you want to clear this log file “%@”?" = "Vuoi svuotare questo file di log “%@”?";
 
 /* No comment provided by engineer. */
-"Done" = "Fatto";
+"Done" = "Fine";
 
-/* TODO */
-"Enable Compatibility Fallback" = "Enable Compatibility Fallback";
+/* No comment provided by engineer. */
+"Enable Compatibility Fallback" = "Attiva modalità compatibilità";
 
 /* No comment provided by engineer. */
 "Eject" = "Espelli";
 
 /* No comment provided by engineer. */
-"Eject All" = "Espelli Tutti";
+"Eject All" = "Espelli tutti";
 
-/* TODO */
-"Enable All" = "Enable All";
+/* No comment provided by engineer. */
+"Enable All" = "Attiva tutti";
 
 /* No comment provided by engineer. */
 "Error" = "Errore";
 
-/* TODO */
-"Export" = "Export";
+/* No comment provided by engineer. */
+"Export" = "Esporta";
 
-/* TODO */
-"Export All" = "Export All";
+/* No comment provided by engineer. */
+"Export All" = "Esporta tutti";
 
 /* No comment provided by engineer. */
 "Failed" = "Fallito";
 
 /* No comment provided by engineer. */
-"Failed to find entry CFBundleExecutable in: %@" = "Impossibile trovare l'entrata CFBundleExecutable in: %@";
+"Failed to find entry CFBundleExecutable in: %@" = "Impossibile trovare la voce CFBundleExecutable in: %@";
 
 /* No comment provided by engineer. */
-"Failed to find entry CFBundleIdentifier in: %@" = "Impossibile trovare l'entrata CFBundleIdentifier in: %@";
+"Failed to find entry CFBundleIdentifier in: %@" = "Impossibile trovare la voce CFBundleIdentifier in: %@";
 
 /* No comment provided by engineer. */
-"Failed to locate main executable: %@" = "Impossibile trovare l'eseguibile principale: %@";
+"Failed to locate main executable: %@" = "Impossibile trovare l’eseguibile principale: %@";
 
 /* No comment provided by engineer. */
-"Failed to parse: %@" = "Impossibile scrivere: %@";
+"Failed to parse: %@" = "Impossibile analizzare: %@";
 
 /* No comment provided by engineer. */
 "Fast" = "Veloce";
 
-/* TODO */
-"Fast, feature-rich VNC server for iOS: remote control made simple." = "Fast, feature-rich VNC server for iOS: remote control made simple.";
-
-/* TODO */
-"If needed, TrollFools will use a compatibility mode to improve success rate. Keeping this on is recommended." = "If needed, TrollFools will use a compatibility mode to improve success rate. Keeping this on is recommended.";
+/* No comment provided by engineer. */
+"Fast, feature-rich VNC server for iOS: remote control made simple." = "Server VNC veloce e ricco di funzioni per iOS: controllo remoto reso semplice.";
 
 /* No comment provided by engineer. */
-"Filza (URL Scheme) Not Installed" = "Filza (URL Scheme) Non Installato";
-
-/* TODO */
-"Full-Fledged Automation Framework for TrollStore." = "Full-Fledged Automation Framework for TrollStore.";
+"If needed, TrollFools will use a compatibility mode to improve success rate. Keeping this on is recommended." = "Se necessario, TrollFools userà una modalità di compatibilità per migliorare il tasso di successo. Si consiglia di lasciarla attiva.";
 
 /* No comment provided by engineer. */
-"Hide" = "Hide";
+"Filza (URL Scheme) Not Installed" = "Filza (URL Scheme) non installato";
+
+/* No comment provided by engineer. */
+"Full-Fledged Automation Framework for TrollStore." = "Framework di automazione completo per TrollStore.";
+
+/* No comment provided by engineer. */
+"Hide" = "Nascondi";
 
 /* No comment provided by engineer. */
 "If you do not know what these options mean, please do not change them." = "Se non sai cosa significano queste opzioni, non cambiarle.";
 
-/* TODO */
-"Choose how TrollFools tries possible targets. If the plug-in does not work as expected, try another option." = "Choose how TrollFools tries possible targets. If the plug-in does not work as expected, try another option.";
+/* No comment provided by engineer. */
+"Choose how TrollFools tries possible targets. If the plug-in does not work as expected, try another option." = "Scegli come TrollFools prova le possibili destinazioni. Se il plug-in non funziona come previsto, prova un’altra opzione.";
 
-/* TODO */
-"Includes Disabled PlugIns" = "Includes Disabled PlugIns";
+/* No comment provided by engineer. */
+"Includes Disabled PlugIns" = "Include i plug-in disattivati";
 
 /* No comment provided by engineer. */
 "App Bundle" = "Bundle dell’app";
 
 /* No comment provided by engineer. */
-"Defaults to ProtobufLite. If ProtobufLite3 is present, that is selected instead. Plug-ins that do not need it stay on the main executable." = "Predefinito: ProtobufLite. Se c’è ProtobufLite3, viene selezionato quello. I plug-in che non ne hanno bisogno restano sull’eseguibile principale.";
+"Defaults to ProtobufLite. If ProtobufLite3 is present, that is selected instead. Plug-ins that do not need it stay on the main executable." = "Predefinito: ProtobufLite. Se è presente ProtobufLite3, viene selezionato quello. I plug-in che non ne hanno bisogno restano sull’eseguibile principale.";
 
 /* No comment provided by engineer. */
 "Default Strategy" = "Strategia predefinita";
@@ -164,76 +164,76 @@
 "Inject Into" = "Inietta in";
 
 /* No comment provided by engineer. */
-"Injectable System Applications" = "Applicazioni di Sistema Iniettabili";
+"Injectable System Applications" = "Applicazioni di sistema iniettabili";
 
 /* No comment provided by engineer. */
-"Injected Plug-Ins" = "Inietta Plug-In";
+"Injected Plug-Ins" = "Plug-In iniettati";
 
 /* No comment provided by engineer. */
-"Injecting" = "Inietto";
+"Injecting" = "Iniezione in corso";
 
 /* No comment provided by engineer. */
-"Injection" = "Inietazione";
+"Injection" = "Iniezione";
 
 /* No comment provided by engineer. */
-"Injection Strategy" = "Strategia Inietazione";
+"Injection Strategy" = "Strategia di iniezione";
 
 /* No comment provided by engineer. */
 "Keep your everyday apps ready." = "Tieni le tue app di ogni giorno sempre pronte.";
 
 /* No comment provided by engineer. */
-"Launch" = "Lancia";
+"Launch" = "Avvia";
 
-/* TODO */
-"Lessica, huami1314, iosdump and other contributors" = "Lessica, huami1314, iosdump and other contributors";
+/* No comment provided by engineer. */
+"Lessica, huami1314, iosdump and other contributors" = "Lessica, huami1314, iosdump e altri collaboratori";
 
 /* No comment provided by engineer. */
 "Lexicographic" = "Lessicografico";
 
 /* No comment provided by engineer. */
-"Lock Version" = "Blocca Versione";
+"Lock Version" = "Blocca versione";
 
 /* StripedTextTableViewController */
-"Log Viewer" = "Visualizzatore Log";
-
-/* TODO */
-"Manage" = "Manage";
-
-/* TODO */
-"Manage %d Plug-Ins" = "Manage %d Plug-Ins";
-
-/* TODO */
-"New version %@ available!" = "New version %@ available!";
+"Log Viewer" = "Visualizzatore log";
 
 /* No comment provided by engineer. */
-"No Applications" = "No Applications";
-
-/* TODO */
-"No dylib found in the Debian package." = "No dylib found in the Debian package.";
+"Manage" = "Gestisci";
 
 /* No comment provided by engineer. */
-"No eligible framework found." = "Nessun framework eleggibile trovato.";
+"Manage %d Plug-Ins" = "Gestisci %d plug-in";
 
 /* No comment provided by engineer. */
-"No eligible framework found.\n\nIt is usually not a bug with TrollFools itself, but rather with the target app. You may re-install that from App Store. You can’t use TrollFools with apps installed via “Asspp” or tweaks like “NoAppThinning”." = "Nessun framework eleggibile trovato.\n\nIt di solito non è un bug di TrollFools, ma con l'app. Dovresti reinstallarla dall'App Store. Non puoi usare TrollFools con app installate via “Asspp” o tweak come “NoAppThinning”.";
+"New version %@ available!" = "Nuova versione %@ disponibile!";
 
 /* No comment provided by engineer. */
-"No Injected Plug-Ins" = "Non ci sono Plug-In iniettati";
+"No Applications" = "Nessuna applicazione";
+
+/* No comment provided by engineer. */
+"No dylib found in the Debian package." = "Nessun dylib trovato nel pacchetto Debian.";
+
+/* No comment provided by engineer. */
+"No eligible framework found." = "Nessun framework idoneo trovato.";
+
+/* No comment provided by engineer. */
+"No eligible framework found.\n\nIt is usually not a bug with TrollFools itself, but rather with the target app. You may re-install that from App Store. You can’t use TrollFools with apps installed via “Asspp” or tweaks like “NoAppThinning”." = "Nessun framework idoneo trovato.\n\nDi solito non è un bug di TrollFools, ma dell’app di destinazione. Puoi reinstallarla dall’App Store. Non puoi usare TrollFools con app installate tramite “Asspp” o tweak come “NoAppThinning”.";
+
+/* No comment provided by engineer. */
+"No Injected Plug-Ins" = "Nessun plug-in iniettato";
 
 /* No comment provided by engineer. */
 "No valid plug-ins found." = "Nessun plug-in valido trovato.";
 
-/* TODO */
-"Notice" = "Notice";
+/* No comment provided by engineer. */
+"Notice" = "Avviso";
 
 /* No comment provided by engineer. */
-"Only removable system applications are eligible and listed." = "Solo le applicazioni di sistema removibili sono eleggibili e nella lista.";
+"Only removable system applications are eligible and listed." = "Sono idonee ed elencate solo le applicazioni di sistema rimovibili.";
 
 /* No comment provided by engineer. */
-"Patched" = "Ho applicato la patch";
+"Patched" = "Con patch";
 
 /* No comment provided by engineer. */
-"Pinned Version" = "Versione Fissata";
+"Pinned Version" = "Versione fissata";
 
 /* No comment provided by engineer. */
 "Plug-Ins" = "Plug-In";
@@ -266,31 +266,31 @@
 "Pre-order" = "Pre-ordine";
 
 /* No comment provided by engineer. */
-"Prefer Main Executable" = "Preferisci Eseguibile Principale";
-
-/* TODO */
-"Try the app’s main file first. Turn this on when the plug-in does not seem active." = "Try the app’s main file first. Turn this on when the plug-in does not seem active.";
+"Prefer Main Executable" = "Preferisci eseguibile principale";
 
 /* No comment provided by engineer. */
-"Rebuild Icon Cache" = "Ricrostruisci Cache Icone";
+"Try the app’s main file first. Turn this on when the plug-in does not seem active." = "Prova prima l’eseguibile principale dell’app. Attiva questa opzione se il plug-in non sembra attivo.";
 
 /* No comment provided by engineer. */
-"Record your phone calls like never before." = "Registra le tue chiamate come niente prima.";
+"Rebuild Icon Cache" = "Ricostruisci Cache Icone";
 
 /* No comment provided by engineer. */
-"Reveil" = "Rivela";
+"Record your phone calls like never before." = "Registra le tue telefonate come mai prima d’ora.";
 
 /* No comment provided by engineer. */
-"Search Patched…" = "Cerca con Patch…";
+"Reveil" = "Reveil";
+
+/* No comment provided by engineer. */
+"Search Patched…" = "Cerca con patch…";
 
 /* No comment provided by engineer. */
 "Search…" = "Cerca…";
 
-/* TODO */
-"Select an application to view details." = "Select an application to view details.";
+/* No comment provided by engineer. */
+"Select an application to view details." = "Seleziona un’applicazione per visualizzare i dettagli.";
 
 /* No comment provided by engineer. */
-"Select Application to Inject" = "Scegli Applicazione da Iniettare";
+"Select Application to Inject" = "Seleziona applicazione da iniettare";
 
 /* No comment provided by engineer. */
 "Show in Filza" = "Mostra in Filza";
@@ -302,16 +302,16 @@
 "Some plug-ins were not injected by TrollFools, please eject them with caution." = "Alcuni plug-in non sono stati iniettati da TrollFools, espellili con cautela.";
 
 /* No comment provided by engineer. */
-"Source Code" = "Codice Sorgente";
-
-/* TODO */
-"System" = "System";
+"Source Code" = "Codice sorgente";
 
 /* No comment provided by engineer. */
-"The content of text file “%@” is empty." = "Il contenuto del file “%@” è vuoto.";
+"System" = "Sistema";
 
-/* TODO */
-"This is an advertisement." = "This is an advertisement.";
+/* No comment provided by engineer. */
+"The content of text file “%@” is empty." = "Il contenuto del file di testo “%@” è vuoto.";
+
+/* No comment provided by engineer. */
+"This is an advertisement." = "Questa è una pubblicità.";
 
 /* No comment provided by engineer. */
 "TrollFools" = "TrollFools";
@@ -325,176 +325,366 @@
 /* No comment provided by engineer. */
 "TrollStore Applications" = "Applicazioni TrollStore";
 
-/* TODO */
+/* No comment provided by engineer. */
 "TrollVNC" = "TrollVNC";
 
-/* TODO */
-"Unable to locate the data archive in the Debian package." = "Unable to locate the data archive in the Debian package.";
+/* No comment provided by engineer. */
+"Unable to locate the data archive in the Debian package." = "Impossibile trovare l’archivio dati nel pacchetto Debian.";
 
 /* No comment provided by engineer. */
-"Unlock Version" = "Sblocca Versione";
+"Unlock Version" = "Sblocca versione";
 
 /* No comment provided by engineer. */
-"Use Weak Reference" = "Usa referenza debole";
-
-/* TODO */
-"Controls whether the app crashes when the plug-in cannot be found. Keeping this on can reduce unexpected crashes in some scenarios, but the plug-in will not work in those cases." = "Controls whether the app crashes when the plug-in cannot be found. Keeping this on can reduce unexpected crashes in some scenarios, but the plug-in will not work in those cases.";
-
-/* TODO */
-"User" = "User";
+"Use Weak Reference" = "Usa riferimento debole";
 
 /* No comment provided by engineer. */
-"User Applications" = "Applicazioni";
+"Controls whether the app crashes when the plug-in cannot be found. Keeping this on can reduce unexpected crashes in some scenarios, but the plug-in will not work in those cases." = "Controlla se l’app va in crash quando il plug-in non viene trovato. Lasciare attiva questa opzione può ridurre i crash imprevisti in alcuni casi, ma il plug-in non funzionerà in quelle situazioni.";
 
 /* No comment provided by engineer. */
-"View Logs" = "Mostra Log";
+"User" = "Utente";
 
-/* TODO */
+/* No comment provided by engineer. */
+"User Applications" = "Applicazioni utente";
+
+/* No comment provided by engineer. */
+"View Logs" = "Visualizza log";
+
+/* No comment provided by engineer. */
 "XXTouch Elite TS" = "XXTouch Elite TS";
 
 /* No comment provided by engineer. */
 "You need to rebuild the icon cache in TrollStore to apply changes." = "Devi ricostruire la cache delle icone in TrollStore per applicare le modifiche.";
 
-/* TODO */
-"You’ve selected at least one Debian Package “%@”. We’re here to remind you that it will not work as it was in a jailbroken environment. Please make sure you know what you’re doing." = "You’ve selected at least one Debian Package “%@”. We’re here to remind you that it will not work as it was in a jailbroken environment. Please make sure you know what you’re doing.";
+/* No comment provided by engineer. */
+"You’ve selected at least one Debian Package “%@”. We’re here to remind you that it will not work as it was in a jailbroken environment. Please make sure you know what you’re doing." = "Hai selezionato almeno un pacchetto Debian “%@”. Ti ricordiamo che non funzionerà come in un ambiente jailbroken. Assicurati di sapere cosa stai facendo.";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Add to Favorites" = "Aggiungi ai preferiti";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Favorites" = "Preferiti";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Remove from Favorites" = "Rimuovi dai preferiti";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Quick Actions" = "Azioni rapide";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Quick Disable" = "Disattiva tutto";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Quick Enable" = "Attiva tutto";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Restore Last Enabled" = "Ripristina precedenti";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Share Enabled" = "Condividi in uso";
 
-/* TODO */
+/* No comment provided by engineer. */
 "%ld Turned Off" = "%ld disattivati";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Turned Off" = "Disattivati";
 
-/* TODO */
-"Share Enabled packs only plug-ins that are on. The share button above packs every plug-in." = "Condividi in uso include solo i plug-in accesi. Il pulsante in alto include tutti.";
+/* No comment provided by engineer. */
+"Share Enabled packs only plug-ins that are on. The share button above packs every plug-in." = "Condividi in uso include solo i plug-in attivi. Il pulsante di condivisione in alto include tutti i plug-in.";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Turn On All" = "Attiva tutti";
 
-/* TODO */
-"Turn on every plug-in, or restore the ones that were on last time." = "Attiva tutti i plug-in, oppure ripristina quelli attivi l'ultima volta.";
+/* No comment provided by engineer. */
+"Turn on every plug-in, or restore the ones that were on last time." = "Attiva tutti i plug-in oppure ripristina quelli attivi l’ultima volta.";
 
-/* TODO */
-"Replace Plug-In" = "Sostituisci plugin";
+/* No comment provided by engineer. */
+"Replace Plug-In" = "Sostituisci plug-in";
 
-/* TODO */
+/* No comment provided by engineer. */
 "View Dependencies" = "Vedi dipendenze";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Replacing" = "Sostituzione";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Replace “%@” with “%@”?" = "Sostituire “%@” con “%@”?";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Injection Method" = "Metodo di iniezione";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Plug-In Type" = "Tipo";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Plug-In Status" = "Stato";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Enabled" = "Attivo";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Disabled" = "Disattivo";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Dynamic Library" = "Libreria dinamica";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Framework" = "Framework";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Plug-In Bundle" = "Bundle";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Load Command" = "Comando di caricamento";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Copied Into App" = "Copiato nell’app";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Recorded Target" = "Destinazione registrata";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Not Recorded" = "Non registrata";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Main Executable" = "Eseguibile principale";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Loaded By" = "Caricato da";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Linked Libraries" = "Librerie collegate";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Install Name" = "Nome di installazione";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Install Name: %@" = "Nome di installazione: %@";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Weak Reference" = "Riferimento debole";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Required" = "Obbligatorio";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Reexport" = "Riesportazione";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Lazy Load" = "Caricamento lazy";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Upward Load" = "Caricamento upward";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Inserted by TrollFools" = "Inserito da TrollFools";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Already Linked" = "Già collegato";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Path" = "Percorso";
 
-/* TODO */
-"No executable in this app references this plug-in." = "Nessun eseguibile di questa app fa riferimento a questo plugin.";
+/* No comment provided by engineer. */
+"No executable in this app references this plug-in." = "Nessun eseguibile di questa app fa riferimento a questo plug-in.";
 
-/* TODO */
-"This plug-in is disabled, so the app is not loading it." = "Questo plugin è disattivato, quindi l’app non lo sta caricando.";
+/* No comment provided by engineer. */
+"This plug-in is disabled, so the app is not loading it." = "Questo plug-in è disattivato, quindi l’app non lo sta caricando.";
 
-/* TODO */
+/* No comment provided by engineer. */
 "Bundles are copied into the app and are not inserted with a load command." = "I bundle vengono copiati nell’app e non vengono inseriti con un comando di caricamento.";
 
-/* TODO */
+/* No comment provided by engineer. */
 "No linked libraries." = "Nessuna libreria collegata.";
 
-/* TODO */
-"The recorded target is where TrollFools inserts this plug-in the next time it is enabled." = "La destinazione registrata è dove TrollFools inserisce questo plugin la prossima volta che viene attivato.";
+/* No comment provided by engineer. */
+"The recorded target is where TrollFools inserts this plug-in the next time it is enabled." = "La destinazione registrata è dove TrollFools inserirà questo plug-in la prossima volta che verrà attivato.";
+
+
+/* Quick Inject & Auto-Restore */
+"Shared Folder" = "Cartella condivisa";
+"Single File" = "File singolo";
+"PC Push Preset" = "Preimpostazione push PC";
+"Follow App Settings" = "Segui impostazioni dell’app";
+"Folder Watch" = "Monitoraggio cartella";
+"Manual Scan" = "Scansione manuale";
+"HTTP Push" = "Push HTTP";
+"HTTP Trigger" = "Trigger HTTP";
+"URL Scheme" = "URL Scheme";
+"Untitled Rule" = "Regola senza nome";
+"Triggered via HTTP / URL Scheme" = "Attivata tramite HTTP / URL Scheme";
+"No file selected" = "Nessun file selezionato";
+"No folder selected" = "Nessuna cartella selezionata";
+"Invalid port number." = "Numero di porta non valido.";
+"Unsupported plug-in type: %@" = "Tipo di plug-in non supportato: %@";
+"No target application specified." = "Nessuna applicazione di destinazione specificata.";
+"Injected %@" = "Iniettato %@";
+"Target: %@" = "Destinazione: %@";
+"Application not found: %@" = "Applicazione non trovata: %@";
+"Injected (compatibility mode)" = "Iniettato (modalità compatibilità)";
+"Injected successfully" = "Iniettato correttamente";
+"Add Rule" = "Aggiungi regola";
+"Edit" = "Modifica";
+"Edit Rule" = "Modifica regola";
+"Force Re-inject" = "Forza reiniezione";
+"Delete" = "Elimina";
+"Save" = "Salva";
+"Clear" = "Cancella";
+"Show All Apps" = "Mostra tutte le app";
+"Rule Name (Optional)" = "Nome regola (opzionale)";
+"Already up to date: %@" = "Già aggiornato: %@";
+"No files matched \"%@\" (%d item(s) in folder, e.g. %@)." = "Nessun file corrisponde a “%@” (%d elementi nella cartella, ad es. %@).";
+"No files matched \"%@\" (%d item(s) in folder)." = "Nessun file corrisponde a “%@” (%d elementi nella cartella).";
+"No supported plug-in files found (%d item(s) in folder)." = "Nessun file plug-in supportato trovato (%d elementi nella cartella).";
+"Unable to read plug-in file: %@" = "Impossibile leggere il file del plug-in: %@";
+"Plug-in file appears incomplete or invalid: %@" = "Il file del plug-in sembra incompleto o non valido: %@";
+"App Update Restore" = "Ripristino aggiornamento app";
+"Background Daemon" = "Daemon in background";
+"App Update Auto-Restore" = "Ripristino automatico dopo aggiornamento";
+"%d plug-ins" = "%d plug-in";
+"Restored %d plug-in(s) after app update%@" = "Ripristinati %d plug-in dopo l’aggiornamento dell’app%@";
+"Restored %@" = "Ripristinato %@";
+"Restore Failed: %@" = "Ripristino fallito: %@";
+"Quick Inject" = "Iniezione rapida";
+"Quick Inject (%d)" = "Iniezione rapida (%d)";
+"Quick Inject Failed" = "Iniezione rapida fallita";
+"Quick Inject Rules" = "Regole di iniezione rapida";
+"No Quick Inject Rules Yet" = "Nessuna regola di iniezione rapida";
+"No enabled Quick Inject rules." = "Nessuna regola di iniezione rapida attiva.";
+"Add Quick Inject Rule…" = "Aggiungi regola di iniezione rapida…";
+"New Quick Inject Rule" = "Nuova regola di iniezione rapida";
+"Edit Quick Inject Rule" = "Modifica regola di iniezione rapida";
+"Check & Inject" = "Controlla e inietta";
+"Check & Inject New Plug-Ins" = "Controlla e inietta nuovi plug-in";
+"Checking for new plug-ins…" = "Controllo nuovi plug-in…";
+"Already-injected files are remembered by SHA-256 hash so they will never repeat. Swipe left to delete." = "I file già iniettati vengono memorizzati tramite hash SHA-256 per evitare duplicati. Scorri verso sinistra per eliminare.";
+"Target: Auto-detect from .deb Filter" = "Destinazione: rilevamento automatico dal filtro .deb";
+"Last injected: %@ (%@)" = "Ultima iniezione: %@ (%@)";
+"Already Up to Date" = "Già aggiornato";
+"No new matching plug-ins found." = "Nessun nuovo plug-in corrispondente trovato.";
+"All %d matched plug-in(s) are already up to date." = "Tutti i %d plug-in corrispondenti sono già aggiornati.";
+"Injected %d plug-in(s)" = "Iniettati %d plug-in";
+"Injecting %@…" = "Iniezione di %@…";
+"%d plug-in(s)" = "%d plug-in";
+"Folder is empty." = "La cartella è vuota.";
+"Unable to read folder: %@" = "Impossibile leggere la cartella: %@";
+"Unable to read matched plug-in files." = "Impossibile leggere i file plug-in corrispondenti.";
+"No folder or file path configured." = "Nessun percorso di cartella o file configurato.";
+"Rule not found." = "Regola non trovata.";
+"Select Folder from Files…" = "Seleziona cartella da File…";
+"Plug-In Folder Path" = "Percorso cartella plug-in";
+"Pick a folder from Files (local / SMB / iCloud) or type a path directly." = "Scegli una cartella da File (locale / SMB / iCloud) o digita direttamente un percorso.";
+"Filename Match" = "Corrispondenza nome file";
+"Optional keyword or wildcard (e.g. WCRefine, MyTweak)" = "Parola chiave o carattere jolly opzionale (es. WCRefine, MyTweak)";
+"Select Target Apps" = "Seleziona app di destinazione";
+"Auto (.deb)" = "Auto (.deb)";
+"Target Application" = "Applicazione di destinazione";
+"Replace Existing Same-Name Plug-Ins" = "Sostituisci plug-in esistenti con lo stesso nome";
+"Open Target App After Inject" = "Apri l’app di destinazione dopo l’iniezione";
+"Options" = "Opzioni";
+"Reset Injected Record" = "Reimposta cronologia iniezioni";
+"Reset Injected Record (%d item(s))" = "Reimposta cronologia iniezioni (%d)";
+"Injection History" = "Cronologia iniezioni";
+"No injection records yet." = "Nessuna registrazione di iniezione.";
+"Search app name or Bundle ID" = "Cerca nome app o Bundle ID";
+"Open App" = "Apri app";
+"Open %@" = "Apri %@";
+"Open Now" = "Apri ora";
+"Opening %@ in %ds…" = "Apertura di %1$@ tra %2$ds…";
+"Auto-open cancelled" = "Apertura automatica annullata";
+"All Plug-Ins" = "Tutti i plug-in";
+"Auto Open" = "Apertura automatica";
+
+/* UI Enhancements, Dependencies, Logs & Quick Inject Preview */
+"%d Enabled" = "%d attivi";
+"%d succeeded, %d failed: %@" = "%d riusciti, %d falliti: %@";
+"%d succeeded, error: %@" = "%d riusciti, errore: %@";
+"+%d more file(s)" = "+%d altri file";
+"Accessible" = "Accessibile";
+"Add a folder path and optional name keyword (e.g. WCRefine). Tap Check & Inject whenever you want to inject new matching deb / dylib / zip / framework / bundle files." = "Aggiungi il percorso di una cartella e una parola chiave opzionale (es. WCRefine). Tocca Controlla e inietta quando vuoi iniettare i nuovi file deb / dylib / zip / framework / bundle corrispondenti.";
+"Apply to All" = "Applica a tutti";
+"Auto (.deb) target detection only works with .deb packages. Please select a target app for .dylib / .zip / .framework / .bundle plug-ins." = "Il rilevamento automatico (.deb) della destinazione funziona solo con pacchetti .deb. Seleziona un’app di destinazione per plug-in .dylib / .zip / .framework / .bundle.";
+"Bookmark unavailable (using path instead): %@" = "Segnalibro non disponibile (uso il percorso): %@";
+"Cancelling Quick Inject…" = "Annullamento iniezione rapida…";
+"Checking folder…" = "Controllo cartella…";
+"Clear Filters" = "Rimuovi filtri";
+"Clear Injection History?" = "Cancellare la cronologia iniezioni?";
+"Clear Remembered Smart Mode Choices" = "Cancella scelte memorizzate della modalità smart";
+"Clears remembered file hashes for \"%@\" so existing matching plug-ins will be treated as new on the next check." = "Cancella gli hash dei file memorizzati per “%@”, così i plug-in corrispondenti esistenti saranno trattati come nuovi al prossimo controllo.";
+"Completed %d target(s) before cancelling." = "Completate %d destinazioni prima dell’annullamento.";
+"Copied" = "Copiato";
+"Copy Error" = "Copia errore";
+"Copy Message" = "Copia messaggio";
+"Copy Report" = "Copia report";
+"Custom Rule…" = "Regola personalizzata…";
+"Dependencies" = "Dipendenze";
+"Dismiss" = "Chiudi";
+"Encrypted" = "Crittografato";
+"Encrypted Hosts (Unavailable)" = "Host crittografati (non disponibili)";
+"Encrypted frameworks cannot be modified directly." = "I framework crittografati non possono essere modificati direttamente.";
+"Files / SMB Bookmark" = "Segnalibro File / SMB";
+"Folder Bookmark Warning" = "Avviso segnalibro cartella";
+"Folder Preview" = "Anteprima cartella";
+"Force Re-inject?" = "Forzare la reiniezione?";
+"Hide System Libraries (%d)" = "Nascondi librerie di sistema (%d)";
+"Inaccessible" = "Non accessibile";
+"Injected Plug-Ins (%d)" = "Plug-In iniettati (%d)";
+"Injecting & signing…" = "Iniezione e firma in corso…";
+"Invalid dynamic library plug-in: %@" = "Plug-in libreria dinamica non valido: %@";
+"Invalid framework plug-in: %@" = "Plug-in framework non valido: %@";
+"Leave blank to match all deb / dylib / zip / framework / bundle plug-ins in the folder. Separate multiple keywords with commas. If 1 new file matches, 1 is injected; if multiple match, all are injected together." = "Lascia vuoto per includere tutti i plug-in deb / dylib / zip / framework / bundle nella cartella. Separa più parole chiave con virgole. Se corrisponde 1 nuovo file ne viene iniettato 1; se ne corrispondono più di uno vengono iniettati tutti insieme.";
+"Linked Libraries (%d)" = "Librerie collegate (%d)";
+"Loading Applications…" = "Caricamento applicazioni…";
+"Loading dependencies…" = "Caricamento dipendenze…";
+"Local Path" = "Percorso locale";
+"Log Unavailable" = "Log non disponibile";
+"Manage Quick Inject…" = "Gestisci iniezione rapida…";
+"Manual only: scans the specified folder(s) and injects any new matching deb / dylib / zip / framework / bundle plug-ins (1 or multiple at once). Nothing runs automatically." = "Solo manuale: scansiona le cartelle specificate e inietta eventuali nuovi plug-in deb / dylib / zip / framework / bundle corrispondenti (uno o più alla volta). Nulla viene eseguito automaticamente.";
+"Matched %d plug-in file(s)" = "Trovati %d file plug-in corrispondenti";
+"Mixed" = "Misto";
+"No Matching Applications" = "Nessuna applicazione corrispondente";
+"No Matching Plug-Ins" = "Nessun plug-in corrispondente";
+"No Patched Applications" = "Nessuna applicazione con patch";
+"No app or plug-in libraries." = "Nessuna libreria dell’app o di plug-in.";
+"No applications in this tab have injected plug-ins." = "Nessuna applicazione in questa scheda ha plug-in iniettati.";
+"No applications match “%@”." = "Nessuna applicazione corrisponde a “%@”.";
+"No eligible applications found in %@." = "Nessuna applicazione idonea trovata in %@.";
+"No matching plug-ins (%d item(s) in folder)." = "Nessun plug-in corrispondente (%d elementi nella cartella).";
+"Not a valid bundle: %@" = "Bundle non valido: %@";
+"OK" = "OK";
+"Pick Folder for %@…" = "Scegli cartella per %@…";
+"Plug-In File Path" = "Percorso file plug-in";
+"Plug-ins default to the standard injection strategy. Choose a specific unencrypted framework host below if needed." = "I plug-in usano la strategia di iniezione predefinita. Se necessario, scegli qui sotto uno specifico framework host non crittografato.";
+"ProtobufLite" = "ProtobufLite";
+"ProtobufLite3" = "ProtobufLite3";
+"Quick Inject Cancelled" = "Iniezione rapida annullata";
+"Quick Inject Now" = "Avvia iniezione rapida ora";
+"Quick Inject cancelled." = "Iniezione rapida annullata.";
+"Quick Inject is already running…" = "L’iniezione rapida è già in corso…";
+"Replace" = "Sostituisci";
+"Replacing plug-in…" = "Sostituzione del plug-in…";
+"Reset Injected Record?" = "Reimpostare la cronologia iniezioni?";
+"Reset to Defaults" = "Ripristina impostazioni predefinite";
+"Retry" = "Riprova";
+"Saved the folder path, but creating a persistent Files/SMB bookmark failed: %@" = "Percorso della cartella salvato, ma la creazione del segnalibro persistente File/SMB non è riuscita: %@";
+"Select an Application" = "Seleziona un’applicazione";
+"Set Up Quick Inject…" = "Configura iniezione rapida…";
+"Show All" = "Mostra tutto";
+"Show System Libraries (%d)" = "Mostra librerie di sistema (%d)";
+"Skipped: already installed" = "Saltato: già installato";
+"Tap to download and install the update." = "Tocca per scaricare e installare l’aggiornamento.";
+"The log file for this record is no longer on disk." = "Il file di log per questa voce non è più presente sul disco.";
+"This removes all saved Quick Inject records and their persisted logs." = "Questa azione rimuove tutte le registrazioni di iniezione rapida salvate e i relativi log.";
+"This will re-inject all matching plug-ins for \"%@\" even if they were already injected." = "Verranno reiniettati tutti i plug-in corrispondenti per “%@”, anche se già iniettati in precedenza.";
+"Timed out accessing folder. Check your SMB or iCloud connection." = "Timeout durante l’accesso alla cartella. Controlla la connessione SMB o iCloud.";
+"Timed out reading plug-in file: %@" = "Timeout durante la lettura del file del plug-in: %@";
+"Unable to find any modified framework backup to restore." = "Impossibile trovare alcun backup di framework modificato da ripristinare.";
+"Unknown" = "Sconosciuto";
+"Unsupported file type: %@" = "Tipo di file non supportato: %@";
+"Waiting to check…" = "In attesa di controllo…";
+"You’ve selected a Debian Package. We’re here to remind you that it will not work as it was in a jailbroken environment. Please make sure you know what you’re doing." = "Hai selezionato un pacchetto Debian. Ti ricordiamo che non funzionerà come in un ambiente jailbroken. Assicurati di sapere cosa stai facendo.";
+
+/* App Icon Switcher */
+"App Icon" = "Icona app";
+"Follow System" = "Segui sistema";
+"Light Icon" = "Icona chiara";
+"Dark Icon" = "Icona scura";

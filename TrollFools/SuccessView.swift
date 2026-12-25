@@ -35,48 +35,54 @@ struct SuccessView: View {
     }
 
     var body: some View {
-        VStack(spacing: 20) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 64))
-                .foregroundColor(.green)
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(spacing: 20) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 64))
+                        .foregroundColor(.green)
 
-            Text(title)
-                .font(.title)
-                .bold()
+                    Text(title)
+                        .font(.title)
+                        .bold()
 
-            if let subtitle {
-                Text(subtitle)
-                    .font(.title3)
-            }
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.title3)
+                            .foregroundColor(.secondary)
+                    }
 
-            if let targetBid {
-                Button {
-                    AutoInjectManager.shared.openApplication(bundleID: targetBid)
-                } label: {
-                    Label(
-                        targetAppName.map { String(format: NSLocalizedString("Open %@", comment: ""), $0) }
-                            ?? NSLocalizedString("Open App", comment: ""),
-                        systemImage: "arrow.up.forward.app.fill"
-                    )
-                    .font(.headline)
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 10)
-                    .background(Capsule().fill(Color.accentColor))
+                    if let targetBid {
+                        Button {
+                            AutoInjectManager.shared.openApplication(bundleID: targetBid)
+                        } label: {
+                            Label(
+                                targetAppName.map { String(format: NSLocalizedString("Open %@", comment: ""), $0) }
+                                    ?? NSLocalizedString("Open App", comment: ""),
+                                systemImage: "arrow.up.forward.app.fill"
+                            )
+                            .font(.headline)
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 10)
+                            .background(Capsule().fill(Color.accentColor))
+                        }
+                    }
+
+                    if logFileURL != nil {
+                        Button {
+                            isLogsPresented = true
+                        } label: {
+                            Label(NSLocalizedString("View Logs", comment: ""),
+                                  systemImage: "note.text")
+                        }
+                    }
                 }
-            }
-
-            if logFileURL != nil {
-                Button {
-                    isLogsPresented = true
-                } label: {
-                    Label(NSLocalizedString("View Logs", comment: ""),
-                          systemImage: "note.text")
-                }
+                .padding()
+                .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+                .multilineTextAlignment(.center)
             }
         }
-        .padding()
-        .multilineTextAlignment(.center)
         .sheet(isPresented: $isLogsPresented) {
             if let logFileURL {
                 LogsView(url: logFileURL)

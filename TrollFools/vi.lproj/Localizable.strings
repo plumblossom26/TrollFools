@@ -1,14 +1,14 @@
 /* No comment provided by engineer. */
 "%@ exited with code %d" = "%@ thoát với mã %d";
 
-/* No comment provided by engineer. */
-"%@ rows not loaded" = "%@ dòng chưa được tải.";
+/* StripedTextTableViewController */
+"%@ rows not loaded" = "%@ dòng chưa được tải";
 
 /* No comment provided by engineer. */
 "%@ terminated with signal %d" = "%@ đã kết thúc với tín hiệu %d";
 
-/* TODO */
-"%ld Plug-Ins of “%@”" = "%1$ld Plug-Ins of “%2$@”";
+/* No comment provided by engineer. */
+"%ld Plug-Ins of “%@”" = "%1$ld plug-in của “%2$@”";
 
 /* No comment provided by engineer. */
 "Advanced Injection" = "Tiêm nâng cao";
@@ -20,10 +20,10 @@
 "Advanced Settings" = "Cài đặt nâng cao";
 
 /* No comment provided by engineer. */
-"When enabled, plug-ins default to ProtobufLite. If ProtobufLite3 is present, they default to that instead. Plug-ins that do not need it stay on the main executable. Smart Mode reuses each plug-in’s first choice next time without asking." = "Bật thì plug-in mặc định tiêm vào ProtobufLite. Có ProtobufLite3 thì tiêm vào đó. Plug-in không cần nâng cao vẫn tiêm vào tệp chính. Chế độ thông minh nhớ lựa chọn lần đầu và lần sau không hỏi lại.";
+"When enabled, plug-ins default to ProtobufLite. If ProtobufLite3 is present, they default to that instead. Plug-ins that do not need it stay on the main executable. Smart Mode reuses each plug-in’s first choice next time without asking." = "Khi bật, plug-in mặc định tiêm vào ProtobufLite. Nếu có ProtobufLite3 thì sẽ tiêm vào đó. Plug-in không cần tiêm nâng cao vẫn giữ ở tệp thực thi chính. Chế độ thông minh ghi nhớ lựa chọn đầu tiên của mỗi plug-in và không hỏi lại lần sau.";
 
 /* No comment provided by engineer. */
-"Advertisement" = "Quảng Cáo";
+"Advertisement" = "Quảng cáo";
 
 /* No comment provided by engineer. */
 "After an app upgrade, injected plug-ins turn off. Use Quick Actions, then Restore Last Enabled, to turn the ones that were on back on in the same place." = "Sau khi ứng dụng cập nhật, plug-in đã tiêm sẽ bị tắt. Dùng Thao tác nhanh, rồi Khôi phục lần trước, để bật lại những plug-in đang bật lần trước và tiêm vào đúng chỗ cũ.";
@@ -35,7 +35,7 @@
 "All Applications" = "Tất cả ứng dụng";
 
 /* No comment provided by engineer. */
-"And %d more unsupported user applications." = "Có %d ứng dụng người dùng không được hỗ trợ.";
+"And %d more unsupported user applications." = "Và %d ứng dụng người dùng không được hỗ trợ khác.";
 
 /* No comment provided by engineer. */
 "Are you sure you want to eject all plug-ins? This action cannot be undone." = "Bạn có chắc chắn muốn gỡ bỏ tất cả plug-in không? Hành động này không thể hoàn tác.";
@@ -49,7 +49,7 @@
 /* No comment provided by engineer. */
 "Buy our paid products to support us if you like TrollFools!" = "Mua sản phẩm trả phí của chúng tôi để ủng hộ chúng tôi nếu bạn thích TrollFools!";
 
-/* No comment provided by engineer. */
+/* StripedTextTableViewController */
 "Cancel" = "Hủy";
 
 /* No comment provided by engineer. */
@@ -58,10 +58,10 @@
 /* No comment provided by engineer. */
 "Completed" = "Hoàn thành";
 
-/* TODO */
-"Completed with compatibility mode. The plug-in may start working after opening some app features." = "Completed with compatibility mode. The plug-in may start working after opening some app features.";
-
 /* No comment provided by engineer. */
+"Completed with compatibility mode. The plug-in may start working after opening some app features." = "Đã hoàn tất với chế độ tương thích. Plug-in có thể bắt đầu hoạt động sau khi mở một số tính năng trong ứng dụng.";
+
+/* StripedTextTableViewController */
 "Confirm" = "Xác nhận";
 
 /* No comment provided by engineer. */
@@ -70,7 +70,7 @@
 /* No comment provided by engineer. */
 "Continue and Don’t Show Again" = "Tiếp tục và không hiển thị lại";
 
-/* No comment provided by engineer. */
+/* StripedTextTableViewController */
 "Copy" = "Sao chép";
 
 /* No comment provided by engineer. */
@@ -79,14 +79,14 @@
 /* No comment provided by engineer. */
 "Disable All" = "Vô hiệu hóa tất cả";
 
-/* No comment provided by engineer. */
-"Do you want to clear this log file “%@”?" = "Bạn có muốn xóa tệp nhật ký này “%@”?";
+/* StripedTextTableViewController */
+"Do you want to clear this log file “%@”?" = "Bạn có muốn xóa tệp nhật ký “%@” không?";
 
 /* No comment provided by engineer. */
-"Done" = "Hoàn thành";
+"Done" = "Xong";
 
-/* TODO */
-"Enable Compatibility Fallback" = "Enable Compatibility Fallback";
+/* No comment provided by engineer. */
+"Enable Compatibility Fallback" = "Bật dự phòng chế độ tương thích";
 
 /* No comment provided by engineer. */
 "Eject" = "Gỡ bỏ";
@@ -95,7 +95,7 @@
 "Eject All" = "Gỡ bỏ tất cả";
 
 /* No comment provided by engineer. */
-"Enable All" = "Bật tất cả";
+"Enable All" = "Bật tất cả";
 
 /* No comment provided by engineer. */
 "Error" = "Lỗi";
@@ -122,16 +122,16 @@
 "Failed to parse: %@" = "Không thể phân tích: %@";
 
 /* No comment provided by engineer. */
-"Fast" = "Tiêm nhanh";
+"Fast" = "Nhanh";
 
 /* No comment provided by engineer. */
-"Fast, feature-rich VNC server for iOS: remote control made simple." = "Máy chủ VNC nhanh, nhiều tính năng cho iOS: điều khiển từ xa trở nên đơn giản.";
+"Fast, feature-rich VNC server for iOS: remote control made simple." = "Máy chủ VNC nhanh, nhiều tính năng cho iOS: điều khiển từ xa trở nên đơn giản.";
 
 /* No comment provided by engineer. */
-"If needed, TrollFools will use a compatibility mode to improve success rate. Keeping this on is recommended." = "Nếu cần, TrollFools sẽ sử dụng chế độ tương thích để cải thiện tỷ lệ thành công. Nên bật chế độ này.";
+"If needed, TrollFools will use a compatibility mode to improve success rate. Keeping this on is recommended." = "Nếu cần, TrollFools sẽ sử dụng chế độ tương thích để cải thiện tỷ lệ thành công. Nên bật tùy chọn này.";
 
 /* No comment provided by engineer. */
-"Filza (URL Scheme) Not Installed" = "Filza (URL Scheme) chưa được cài đặt.";
+"Filza (URL Scheme) Not Installed" = "Filza (URL Scheme) chưa được cài đặt";
 
 /* No comment provided by engineer. */
 "Full-Fledged Automation Framework for TrollStore." = "Framework tự động hóa toàn diện cho TrollStore.";
@@ -143,16 +143,16 @@
 "If you do not know what these options mean, please do not change them." = "Nếu bạn không biết các tùy chọn này có ý nghĩa gì, đừng thay đổi chúng.";
 
 /* No comment provided by engineer. */
-"Choose how TrollFools tries possible targets. If the plug-in does not work as expected, try another option." = "Chọn cách TrollFools thử các mục tiêu tiềm năng. Nếu plugin không hoạt động như mong đợi, hãy thử tùy chọn khác.";
+"Choose how TrollFools tries possible targets. If the plug-in does not work as expected, try another option." = "Chọn cách TrollFools thử các mục tiêu tiềm năng. Nếu plug-in không hoạt động như mong đợi, hãy thử tùy chọn khác.";
 
 /* No comment provided by engineer. */
-"Includes Disabled PlugIns" = "Bao gồm PlugIns bị vô hiệu hóa";
+"Includes Disabled PlugIns" = "Bao gồm plug-in đã tắt";
 
 /* No comment provided by engineer. */
 "App Bundle" = "Gói ứng dụng";
 
 /* No comment provided by engineer. */
-"Defaults to ProtobufLite. If ProtobufLite3 is present, that is selected instead. Plug-ins that do not need it stay on the main executable." = "Mặc định là ProtobufLite. Có ProtobufLite3 thì chọn nó. Plug-in không cần nâng cao vẫn tiêm vào tệp chính.";
+"Defaults to ProtobufLite. If ProtobufLite3 is present, that is selected instead. Plug-ins that do not need it stay on the main executable." = "Mặc định là ProtobufLite. Nếu có ProtobufLite3 thì sẽ chọn nó. Plug-in không cần tiêm nâng cao vẫn giữ ở tệp thực thi chính.";
 
 /* No comment provided by engineer. */
 "Default Strategy" = "Chiến lược mặc định";
@@ -173,7 +173,7 @@
 "Injecting" = "Đang tiêm";
 
 /* No comment provided by engineer. */
-"Injection" = "Nâng cao";
+"Injection" = "Tiêm";
 
 /* No comment provided by engineer. */
 "Injection Strategy" = "Phương pháp tiêm";
@@ -193,17 +193,17 @@
 /* No comment provided by engineer. */
 "Lock Version" = "Khóa phiên bản";
 
-/* No comment provided by engineer. */
+/* StripedTextTableViewController */
 "Log Viewer" = "Trình xem nhật ký";
 
 /* No comment provided by engineer. */
 "Manage" = "Quản lý";
 
 /* No comment provided by engineer. */
-"Manage %d Plug-Ins" = "Quản lý %d Plug-Ins";
+"Manage %d Plug-Ins" = "Quản lý %d plug-in";
 
 /* No comment provided by engineer. */
-"New version %@ available!" = "Phiên bản mới %@ có sẵn!";
+"New version %@ available!" = "Đã có phiên bản mới %@!";
 
 /* No comment provided by engineer. */
 "No Applications" = "Không có ứng dụng nào";
@@ -224,7 +224,7 @@
 "No valid plug-ins found." = "Không tìm thấy plug-in hợp lệ.";
 
 /* No comment provided by engineer. */
-"Notice" = "Lưu Ý";
+"Notice" = "Lưu ý";
 
 /* No comment provided by engineer. */
 "Only removable system applications are eligible and listed." = "Chỉ các ứng dụng hệ thống có thể gỡ bỏ và đủ điều kiện tiêm mới được liệt kê.";
@@ -236,10 +236,10 @@
 "Pinned Version" = "Phiên bản ghim";
 
 /* No comment provided by engineer. */
-"Plug-Ins" = "Plug-Ins";
+"Plug-Ins" = "Plug-in";
 
 /* No comment provided by engineer. */
-"Preparing plug-ins…" = "Đang giải nén plug-in…";
+"Preparing plug-ins…" = "Đang chuẩn bị plug-in…";
 
 /* No comment provided by engineer. */
 "ProtobufLite (Auto)" = "ProtobufLite (Tự động)";
@@ -248,7 +248,7 @@
 "Start Injection" = "Bắt đầu tiêm";
 
 /* No comment provided by engineer. */
-"The selected host “%@” is encrypted and cannot be used." = "Host đã chọn “%@” bị mã hóa và không thể dùng.";
+"The selected host “%@” is encrypted and cannot be used." = "Host đã chọn “%@” bị mã hóa và không thể sử dụng.";
 
 /* No comment provided by engineer. */
 "Unable to locate injection host: %@" = "Không tìm thấy host tiêm: %@";
@@ -269,19 +269,19 @@
 "Prefer Main Executable" = "Ưu tiên tệp thực thi chính";
 
 /* No comment provided by engineer. */
-"Try the app’s main file first. Turn this on when the plug-in does not seem active." = "Hãy thử tệp chính của ứng dụng trước. Bật tệp này lên khi plugin dường như không hoạt động.";
+"Try the app’s main file first. Turn this on when the plug-in does not seem active." = "Thử tệp thực thi chính của ứng dụng trước. Bật tùy chọn này khi plug-in có vẻ không hoạt động.";
 
 /* No comment provided by engineer. */
 "Rebuild Icon Cache" = "Làm mới bộ nhớ đệm biểu tượng";
 
 /* No comment provided by engineer. */
-"Record your phone calls like never before." = "Ghi âm cuộc gọi điện thoại của Bạn chưa từng có trước đây.";
+"Record your phone calls like never before." = "Ghi âm cuộc gọi điện thoại của bạn chưa từng có trước đây.";
 
 /* No comment provided by engineer. */
 "Reveil" = "Reveil";
 
 /* No comment provided by engineer. */
-"Search Patched…" = "Tìm kiếm sửa đổi…";
+"Search Patched…" = "Tìm kiếm đã sửa đổi…";
 
 /* No comment provided by engineer. */
 "Search…" = "Tìm kiếm…";
@@ -299,13 +299,13 @@
 "Show Patched Only" = "Chỉ hiển thị đã sửa đổi";
 
 /* No comment provided by engineer. */
-"Some plug-ins were not injected by TrollFools, please eject them with caution." = "Một số plug-in không được tiêm bởi TrollFools, vui lòng loại bỏ chúng một cách cẩn thận.";
+"Some plug-ins were not injected by TrollFools, please eject them with caution." = "Một số plug-in không được tiêm bởi TrollFools, vui lòng gỡ bỏ chúng một cách cẩn thận.";
 
 /* No comment provided by engineer. */
 "Source Code" = "Mã nguồn";
 
 /* No comment provided by engineer. */
-"System" = "Hệ Thống";
+"System" = "Hệ thống";
 
 /* No comment provided by engineer. */
 "The content of text file “%@” is empty." = "Nội dung của tệp văn bản “%@” trống.";
@@ -338,10 +338,10 @@
 "Use Weak Reference" = "Sử dụng tham chiếu yếu";
 
 /* No comment provided by engineer. */
-"Controls whether the app crashes when the plug-in cannot be found. Keeping this on can reduce unexpected crashes in some scenarios, but the plug-in will not work in those cases." = "Tùy chọn này kiểm soát việc ứng dụng có bị sập khi không tìm thấy plugin hay không. Bật tùy chọn này có thể giảm thiểu các sự cố sập ứng dụng đột ngột trong một số trường hợp, nhưng plugin sẽ không hoạt động trong những trường hợp đó.";
+"Controls whether the app crashes when the plug-in cannot be found. Keeping this on can reduce unexpected crashes in some scenarios, but the plug-in will not work in those cases." = "Kiểm soát việc ứng dụng có bị sập khi không tìm thấy plug-in hay không. Bật tùy chọn này có thể giảm thiểu sự cố sập ứng dụng đột ngột trong một số trường hợp, nhưng plug-in sẽ không hoạt động trong những trường hợp đó.";
 
 /* No comment provided by engineer. */
-"User" = "Người Dùng";
+"User" = "Người dùng";
 
 /* No comment provided by engineer. */
 "User Applications" = "Ứng dụng người dùng";
@@ -356,7 +356,7 @@
 "You need to rebuild the icon cache in TrollStore to apply changes." = "Bạn cần làm mới bộ nhớ đệm biểu tượng trong TrollStore để áp dụng các thay đổi.";
 
 /* No comment provided by engineer. */
-"You’ve selected at least one Debian Package “%@”. We’re here to remind you that it will not work as it was in a jailbroken environment. Please make sure you know what you’re doing." = "Bạn đã chọn ít nhất một Gói Debian “%@”. Chúng tôi xin nhắc bạn rằng gói này sẽ không hoạt động như khi sử dụng trong môi trường đã bẻ khóa. Vui lòng đảm bảo bạn biết rõ mình đang làm gì.";
+"You’ve selected at least one Debian Package “%@”. We’re here to remind you that it will not work as it was in a jailbroken environment. Please make sure you know what you’re doing." = "Bạn đã chọn ít nhất một gói Debian “%@”. Chúng tôi xin nhắc bạn rằng gói này sẽ không hoạt động như khi sử dụng trong môi trường đã jailbreak. Vui lòng đảm bảo bạn biết rõ mình đang làm gì.";
 
 /* No comment provided by engineer. */
 "Add to Favorites" = "Thêm vào mục yêu thích";
@@ -398,7 +398,7 @@
 "Turn on every plug-in, or restore the ones that were on last time." = "Bật mọi plug-in, hoặc chỉ khôi phục những plug-in đang bật lần trước.";
 
 /* No comment provided by engineer. */
-"Replace Plug-In" = "Thay plugin";
+"Replace Plug-In" = "Thay plug-in";
 
 /* No comment provided by engineer. */
 "View Dependencies" = "Xem phụ thuộc";
@@ -431,7 +431,7 @@
 "Framework" = "Framework";
 
 /* No comment provided by engineer. */
-"Plug-In Bundle" = "Gói plugin";
+"Plug-In Bundle" = "Gói plug-in";
 
 /* No comment provided by engineer. */
 "Load Command" = "Lệnh tải";
@@ -446,7 +446,7 @@
 "Not Recorded" = "Chưa ghi";
 
 /* No comment provided by engineer. */
-"Main Executable" = "Tệp chính";
+"Main Executable" = "Tệp thực thi chính";
 
 /* No comment provided by engineer. */
 "Loaded By" = "Được tải bởi";
@@ -485,16 +485,206 @@
 "Path" = "Đường dẫn";
 
 /* No comment provided by engineer. */
-"No executable in this app references this plug-in." = "Không có tệp thực thi nào trong ứng dụng này tham chiếu plugin này.";
+"No executable in this app references this plug-in." = "Không có tệp thực thi nào trong ứng dụng này tham chiếu plug-in này.";
 
 /* No comment provided by engineer. */
-"This plug-in is disabled, so the app is not loading it." = "Plugin này đang tắt, nên ứng dụng không tải nó.";
+"This plug-in is disabled, so the app is not loading it." = "Plug-in này đang tắt, nên ứng dụng không tải nó.";
 
 /* No comment provided by engineer. */
-"Bundles are copied into the app and are not inserted with a load command." = "Gói plugin được chép vào ứng dụng và không được chèn bằng lệnh tải.";
+"Bundles are copied into the app and are not inserted with a load command." = "Gói plug-in được chép vào ứng dụng và không được chèn bằng lệnh tải.";
 
 /* No comment provided by engineer. */
 "No linked libraries." = "Không có thư viện liên kết.";
 
 /* No comment provided by engineer. */
-"The recorded target is where TrollFools inserts this plug-in the next time it is enabled." = "Đích đã ghi là nơi TrollFools sẽ chèn plugin này vào lần bật tiếp theo.";
+"The recorded target is where TrollFools inserts this plug-in the next time it is enabled." = "Đích đã ghi là nơi TrollFools sẽ chèn plug-in này vào lần bật tiếp theo.";
+
+
+/* Quick Inject & Auto-Restore */
+"Shared Folder" = "Thư mục dùng chung";
+"Single File" = "Tệp đơn lẻ";
+"PC Push Preset" = "Mẫu đẩy từ máy tính";
+"Follow App Settings" = "Theo cài đặt ứng dụng";
+"Folder Watch" = "Theo dõi thư mục";
+"Manual Scan" = "Quét thủ công";
+"HTTP Push" = "Đẩy HTTP";
+"HTTP Trigger" = "Kích hoạt HTTP";
+"URL Scheme" = "URL Scheme";
+"Untitled Rule" = "Quy tắc chưa đặt tên";
+"Triggered via HTTP / URL Scheme" = "Được kích hoạt qua HTTP / URL Scheme";
+"No file selected" = "Chưa chọn tệp";
+"No folder selected" = "Chưa chọn thư mục";
+"Invalid port number." = "Số cổng không hợp lệ.";
+"Unsupported plug-in type: %@" = "Loại plug-in không được hỗ trợ: %@";
+"No target application specified." = "Chưa chỉ định ứng dụng mục tiêu.";
+"Injected %@" = "Đã tiêm %@";
+"Target: %@" = "Mục tiêu: %@";
+"Application not found: %@" = "Không tìm thấy ứng dụng: %@";
+"Injected (compatibility mode)" = "Đã tiêm (chế độ tương thích)";
+"Injected successfully" = "Tiêm thành công";
+"Add Rule" = "Thêm quy tắc";
+"Edit" = "Sửa";
+"Edit Rule" = "Sửa quy tắc";
+"Force Re-inject" = "Buộc tiêm lại";
+"Delete" = "Xóa";
+"Save" = "Lưu";
+"Clear" = "Xóa";
+"Show All Apps" = "Hiển thị tất cả ứng dụng";
+"Rule Name (Optional)" = "Tên quy tắc (tùy chọn)";
+"Already up to date: %@" = "Đã là bản mới nhất: %@";
+"No files matched \"%@\" (%d item(s) in folder, e.g. %@)." = "Không có tệp nào khớp “%@” (%d mục trong thư mục, vd. %@).";
+"No files matched \"%@\" (%d item(s) in folder)." = "Không có tệp nào khớp “%@” (%d mục trong thư mục).";
+"No supported plug-in files found (%d item(s) in folder)." = "Không tìm thấy tệp plug-in được hỗ trợ (%d mục trong thư mục).";
+"Unable to read plug-in file: %@" = "Không thể đọc tệp plug-in: %@";
+"Plug-in file appears incomplete or invalid: %@" = "Tệp plug-in có vẻ chưa hoàn chỉnh hoặc không hợp lệ: %@";
+"App Update Restore" = "Khôi phục sau cập nhật";
+"Background Daemon" = "Tiến trình nền";
+"App Update Auto-Restore" = "Tự khôi phục sau cập nhật ứng dụng";
+"%d plug-ins" = "%d plug-in";
+"Restored %d plug-in(s) after app update%@" = "Đã khôi phục %d plug-in sau khi cập nhật ứng dụng%@";
+"Restored %@" = "Đã khôi phục %@";
+"Restore Failed: %@" = "Khôi phục thất bại: %@";
+"Quick Inject" = "Tiêm nhanh";
+"Quick Inject (%d)" = "Tiêm nhanh (%d)";
+"Quick Inject Failed" = "Tiêm nhanh thất bại";
+"Quick Inject Rules" = "Quy tắc tiêm nhanh";
+"No Quick Inject Rules Yet" = "Chưa có quy tắc tiêm nhanh nào";
+"No enabled Quick Inject rules." = "Không có quy tắc tiêm nhanh nào đang bật.";
+"Add Quick Inject Rule…" = "Thêm quy tắc tiêm nhanh…";
+"New Quick Inject Rule" = "Quy tắc tiêm nhanh mới";
+"Edit Quick Inject Rule" = "Sửa quy tắc tiêm nhanh";
+"Check & Inject" = "Kiểm tra & tiêm";
+"Check & Inject New Plug-Ins" = "Kiểm tra & tiêm plug-in mới";
+"Checking for new plug-ins…" = "Đang kiểm tra plug-in mới…";
+"Already-injected files are remembered by SHA-256 hash so they will never repeat. Swipe left to delete." = "Các tệp đã tiêm được ghi nhớ bằng mã băm SHA-256 để không tiêm lặp lại. Vuốt sang trái để xóa.";
+"Target: Auto-detect from .deb Filter" = "Mục tiêu: tự nhận diện từ bộ lọc .deb";
+"Last injected: %@ (%@)" = "Lần tiêm gần nhất: %@ (%@)";
+"Already Up to Date" = "Đã là bản mới nhất";
+"No new matching plug-ins found." = "Không tìm thấy plug-in mới nào khớp.";
+"All %d matched plug-in(s) are already up to date." = "Tất cả %d plug-in khớp đều đã là bản mới nhất.";
+"Injected %d plug-in(s)" = "Đã tiêm %d plug-in";
+"Injecting %@…" = "Đang tiêm %@…";
+"%d plug-in(s)" = "%d plug-in";
+"Folder is empty." = "Thư mục trống.";
+"Unable to read folder: %@" = "Không thể đọc thư mục: %@";
+"Unable to read matched plug-in files." = "Không thể đọc các tệp plug-in khớp.";
+"No folder or file path configured." = "Chưa cấu hình đường dẫn thư mục hoặc tệp.";
+"Rule not found." = "Không tìm thấy quy tắc.";
+"Select Folder from Files…" = "Chọn thư mục từ Tệp…";
+"Plug-In Folder Path" = "Đường dẫn thư mục plug-in";
+"Pick a folder from Files (local / SMB / iCloud) or type a path directly." = "Chọn thư mục từ Tệp (cục bộ / SMB / iCloud) hoặc nhập trực tiếp đường dẫn.";
+"Filename Match" = "Khớp tên tệp";
+"Optional keyword or wildcard (e.g. WCRefine, MyTweak)" = "Từ khóa hoặc ký tự đại diện tùy chọn (vd. WCRefine, MyTweak)";
+"Select Target Apps" = "Chọn ứng dụng mục tiêu";
+"Auto (.deb)" = "Tự động (.deb)";
+"Target Application" = "Ứng dụng mục tiêu";
+"Replace Existing Same-Name Plug-Ins" = "Thay thế plug-in trùng tên hiện có";
+"Open Target App After Inject" = "Mở ứng dụng mục tiêu sau khi tiêm";
+"Options" = "Tùy chọn";
+"Reset Injected Record" = "Đặt lại lịch sử đã tiêm";
+"Reset Injected Record (%d item(s))" = "Đặt lại lịch sử đã tiêm (%d mục)";
+"Injection History" = "Lịch sử tiêm";
+"No injection records yet." = "Chưa có bản ghi tiêm nào.";
+"Search app name or Bundle ID" = "Tìm tên ứng dụng hoặc Bundle ID";
+"Open App" = "Mở ứng dụng";
+"Open %@" = "Mở %@";
+"Open Now" = "Mở ngay";
+"Opening %@ in %ds…" = "Đang mở %1$@ sau %2$d giây…";
+"Auto-open cancelled" = "Đã hủy tự động mở";
+"All Plug-Ins" = "Tất cả plug-in";
+"Auto Open" = "Tự động mở";
+
+/* UI Enhancements, Dependencies, Logs & Quick Inject Preview */
+"%d Enabled" = "%d đang bật";
+"%d succeeded, %d failed: %@" = "%d thành công, %d thất bại: %@";
+"%d succeeded, error: %@" = "%d thành công, lỗi: %@";
+"+%d more file(s)" = "+%d tệp nữa";
+"Accessible" = "Có thể truy cập";
+"Add a folder path and optional name keyword (e.g. WCRefine). Tap Check & Inject whenever you want to inject new matching deb / dylib / zip / framework / bundle files." = "Thêm đường dẫn thư mục và từ khóa tên tùy chọn (vd. WCRefine). Chạm Kiểm tra & tiêm bất cứ khi nào bạn muốn tiêm các tệp deb / dylib / zip / framework / bundle mới khớp.";
+"Apply to All" = "Áp dụng cho tất cả";
+"Auto (.deb) target detection only works with .deb packages. Please select a target app for .dylib / .zip / .framework / .bundle plug-ins." = "Tự động nhận diện mục tiêu (.deb) chỉ hoạt động với gói .deb. Vui lòng chọn ứng dụng mục tiêu cho các plug-in .dylib / .zip / .framework / .bundle.";
+"Bookmark unavailable (using path instead): %@" = "Không thể dùng dấu trang (đang dùng đường dẫn): %@";
+"Cancelling Quick Inject…" = "Đang hủy tiêm nhanh…";
+"Checking folder…" = "Đang kiểm tra thư mục…";
+"Clear Filters" = "Xóa bộ lọc";
+"Clear Injection History?" = "Xóa lịch sử tiêm?";
+"Clear Remembered Smart Mode Choices" = "Xóa lựa chọn đã nhớ của Chế độ thông minh";
+"Clears remembered file hashes for \"%@\" so existing matching plug-ins will be treated as new on the next check." = "Xóa mã băm tệp đã lưu cho “%@” để các plug-in khớp hiện có được coi là mới ở lần kiểm tra tiếp theo.";
+"Completed %d target(s) before cancelling." = "Đã hoàn thành %d mục tiêu trước khi hủy.";
+"Copied" = "Đã sao chép";
+"Copy Error" = "Sao chép lỗi";
+"Copy Message" = "Sao chép thông báo";
+"Copy Report" = "Sao chép báo cáo";
+"Custom Rule…" = "Quy tắc tùy chỉnh…";
+"Dependencies" = "Phụ thuộc";
+"Dismiss" = "Đóng";
+"Encrypted" = "Đã mã hóa";
+"Encrypted Hosts (Unavailable)" = "Host đã mã hóa (không khả dụng)";
+"Encrypted frameworks cannot be modified directly." = "Các framework đã mã hóa không thể chỉnh sửa trực tiếp.";
+"Files / SMB Bookmark" = "Dấu trang Tệp / SMB";
+"Folder Bookmark Warning" = "Cảnh báo dấu trang thư mục";
+"Folder Preview" = "Xem trước thư mục";
+"Force Re-inject?" = "Buộc tiêm lại?";
+"Hide System Libraries (%d)" = "Ẩn thư viện hệ thống (%d)";
+"Inaccessible" = "Không thể truy cập";
+"Injected Plug-Ins (%d)" = "Plug-in đã tiêm (%d)";
+"Injecting & signing…" = "Đang tiêm & ký…";
+"Invalid dynamic library plug-in: %@" = "Plug-in thư viện động không hợp lệ: %@";
+"Invalid framework plug-in: %@" = "Plug-in framework không hợp lệ: %@";
+"Leave blank to match all deb / dylib / zip / framework / bundle plug-ins in the folder. Separate multiple keywords with commas. If 1 new file matches, 1 is injected; if multiple match, all are injected together." = "Để trống để khớp tất cả plug-in deb / dylib / zip / framework / bundle trong thư mục. Phân tách nhiều từ khóa bằng dấu phẩy. Nếu 1 tệp mới khớp sẽ tiêm 1 tệp; nếu nhiều tệp khớp sẽ tiêm tất cả cùng lúc.";
+"Linked Libraries (%d)" = "Thư viện liên kết (%d)";
+"Loading Applications…" = "Đang tải ứng dụng…";
+"Loading dependencies…" = "Đang tải phụ thuộc…";
+"Local Path" = "Đường dẫn cục bộ";
+"Log Unavailable" = "Nhật ký không khả dụng";
+"Manage Quick Inject…" = "Quản lý tiêm nhanh…";
+"Manual only: scans the specified folder(s) and injects any new matching deb / dylib / zip / framework / bundle plug-ins (1 or multiple at once). Nothing runs automatically." = "Chỉ chạy thủ công: quét các thư mục đã chỉ định và tiêm mọi plug-in deb / dylib / zip / framework / bundle mới khớp (1 hoặc nhiều cùng lúc). Không có gì chạy tự động.";
+"Matched %d plug-in file(s)" = "Khớp %d tệp plug-in";
+"Mixed" = "Hỗn hợp";
+"No Matching Applications" = "Không có ứng dụng nào khớp";
+"No Matching Plug-Ins" = "Không có plug-in nào khớp";
+"No Patched Applications" = "Không có ứng dụng đã sửa đổi";
+"No app or plug-in libraries." = "Không có thư viện ứng dụng hoặc plug-in nào.";
+"No applications in this tab have injected plug-ins." = "Không có ứng dụng nào trong mục này đã được tiêm plug-in.";
+"No applications match “%@”." = "Không có ứng dụng nào khớp “%@”.";
+"No eligible applications found in %@." = "Không tìm thấy ứng dụng đủ điều kiện trong %@.";
+"No matching plug-ins (%d item(s) in folder)." = "Không có plug-in khớp (%d mục trong thư mục).";
+"Not a valid bundle: %@" = "Không phải bundle hợp lệ: %@";
+"OK" = "OK";
+"Pick Folder for %@…" = "Chọn thư mục cho %@…";
+"Plug-In File Path" = "Đường dẫn tệp plug-in";
+"Plug-ins default to the standard injection strategy. Choose a specific unencrypted framework host below if needed." = "Plug-in mặc định dùng chiến lược tiêm tiêu chuẩn. Nếu cần, hãy chọn một framework host chưa mã hóa cụ thể bên dưới.";
+"ProtobufLite" = "ProtobufLite";
+"ProtobufLite3" = "ProtobufLite3";
+"Quick Inject Cancelled" = "Đã hủy tiêm nhanh";
+"Quick Inject Now" = "Tiêm nhanh ngay";
+"Quick Inject cancelled." = "Đã hủy tiêm nhanh.";
+"Quick Inject is already running…" = "Tiêm nhanh đang chạy…";
+"Replace" = "Thay thế";
+"Replacing plug-in…" = "Đang thay thế plug-in…";
+"Reset Injected Record?" = "Đặt lại lịch sử đã tiêm?";
+"Reset to Defaults" = "Đặt lại mặc định";
+"Retry" = "Thử lại";
+"Saved the folder path, but creating a persistent Files/SMB bookmark failed: %@" = "Đã lưu đường dẫn thư mục, nhưng tạo dấu trang Tệp/SMB lâu dài thất bại: %@";
+"Select an Application" = "Chọn một ứng dụng";
+"Set Up Quick Inject…" = "Thiết lập tiêm nhanh…";
+"Show All" = "Hiển thị tất cả";
+"Show System Libraries (%d)" = "Hiện thư viện hệ thống (%d)";
+"Skipped: already installed" = "Đã bỏ qua: đã được cài đặt";
+"Tap to download and install the update." = "Chạm để tải xuống và cài đặt bản cập nhật.";
+"The log file for this record is no longer on disk." = "Tệp nhật ký của bản ghi này không còn trên thiết bị.";
+"This removes all saved Quick Inject records and their persisted logs." = "Thao tác này sẽ xóa toàn bộ bản ghi tiêm nhanh đã lưu cùng các tệp nhật ký liên quan.";
+"This will re-inject all matching plug-ins for \"%@\" even if they were already injected." = "Thao tác này sẽ tiêm lại tất cả plug-in khớp cho “%@” ngay cả khi chúng đã được tiêm trước đó.";
+"Timed out accessing folder. Check your SMB or iCloud connection." = "Hết thời gian chờ khi truy cập thư mục. Vui lòng kiểm tra kết nối SMB hoặc iCloud.";
+"Timed out reading plug-in file: %@" = "Hết thời gian chờ khi đọc tệp plug-in: %@";
+"Unable to find any modified framework backup to restore." = "Không tìm thấy bản sao lưu framework đã sửa đổi nào để khôi phục.";
+"Unknown" = "Không rõ";
+"Unsupported file type: %@" = "Loại tệp không được hỗ trợ: %@";
+"Waiting to check…" = "Đang chờ kiểm tra…";
+"You’ve selected a Debian Package. We’re here to remind you that it will not work as it was in a jailbroken environment. Please make sure you know what you’re doing." = "Bạn đã chọn một gói Debian. Chúng tôi xin nhắc bạn rằng gói này sẽ không hoạt động như khi sử dụng trong môi trường đã jailbreak. Vui lòng đảm bảo bạn biết rõ mình đang làm gì.";
+
+/* App Icon Switcher */
+"App Icon" = "Biểu tượng ứng dụng";
+"Follow System" = "Theo hệ thống";
+"Light Icon" = "Biểu tượng sáng";
+"Dark Icon" = "Biểu tượng tối";

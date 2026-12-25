@@ -42,15 +42,27 @@ struct CmdEject: ParsableCommand {
         else {
             throw ArgumentParser.ValidationError("The specified application does not exist.")
         }
-        if let pluginPath {
-            if let pluginURL = URL(string: pluginPath),
-               FileManager.default.fileExists(atPath: pluginPath) {
-                try InjectorV3(bundleURL, loggerType: .os).eject([pluginURL], shouldDesist: true)
+
+        let injector = try InjectorV3(bundleURL, loggerType: .os)
+        if injector.appID.isEmpty, let appID = app.applicationIdentifier() {
+            injector.appID = appID
+        }
+        if injector.teamID.isEmpty {
+            if let teamID = app.teamID(), !teamID.isEmpty {
+                injector.teamID = teamID
             } else {
+                injector.teamID = "0000000000"
+            }
+        }
+
+        if let pluginPath {
+            guard FileManager.default.fileExists(atPath: pluginPath) else {
                 throw ArgumentParser.ValidationError("The specified plugin path is invalid.")
             }
+            let pluginURL = URL(fileURLWithPath: pluginPath)
+            try injector.eject([pluginURL], shouldDesist: true)
         } else if ejectAll {
-            try InjectorV3(bundleURL, loggerType: .os).ejectAll(shouldDesist: true)
+            try injector.ejectAll(shouldDesist: true)
         } else {
             throw ArgumentParser.ValidationError("No plugin to eject.")
         }

@@ -1,6 +1,6 @@
-Package: wiki.qaq.trollfools
+Package: com.rexin.trollfools
 Name: TrollFools
-Version: 4.4.2-259
+Version: 4.4.2-262
 Section: Applications
 Depends: firmware (>= 14.0)
 Architecture: iphoneos-arm

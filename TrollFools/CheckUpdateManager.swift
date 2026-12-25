@@ -8,6 +8,7 @@
 import Combine
 import DpkgVersion
 import Foundation
+import UIKit
 
 private let TTAAGG = "CheckUpdateManager"
 
@@ -25,6 +26,10 @@ final class CheckUpdateManager {
         let tipaAssetURLString: String
         let versionString: String // "3.5.4"
         let buildVersionString: String // "3287"
+
+        var compareKey: String {
+            [versionString, buildVersionString].joined(separator: "-")
+        }
     }
 
     // MARK: - Published Properties
@@ -61,6 +66,10 @@ final class CheckUpdateManager {
         }
     }
 
+    private var lastFailedCheckAt: Date?
+    private var isCheckingUpdate: Bool = false
+    private var pendingCompletions: [(LatestVersion?, Error?) -> Void] = []
+
     // MARK: - Public Properties
 
     /// 是否应该弹出更新提醒
@@ -70,10 +79,10 @@ final class CheckUpdateManager {
 
     /// 是否有新版本可用
     var isNewVersionAvailable: Bool {
-        guard let upstreamVersionCompareKey else {
+        guard let lastCheckUpdateResult else {
             return false
         }
-        return Version.compare(upstreamVersionCompareKey, currentVersionCompareKey) > 0
+        return isVersionNewer(lastCheckUpdateResult)
     }
 
     // MARK: - Initialization
@@ -94,18 +103,41 @@ final class CheckUpdateManager {
     /// 如果需要的话检查更新
     /// - Parameter completion: 完成回调
     func checkUpdateIfNeeded(completion: ((LatestVersion?, Error?) -> Void)? = nil) {
-        guard isCheckUpdateNeeded else {
-            print("\(TTAAGG) : Check update is not needed.")
-            if isNewVersionAvailable {
-                completion?(lastCheckUpdateResult, nil)
-            } else {
+        let perform = { [weak self] in
+            guard let self else {
                 completion?(nil, nil)
+                return
             }
-            return
+
+            if self.isCheckingUpdate {
+                if let completion {
+                    self.pendingCompletions.append(completion)
+                }
+                return
+            }
+
+            guard self.isCheckUpdateNeeded else {
+                print("\(TTAAGG) : Check update is not needed.")
+                if self.isNewVersionAvailable {
+                    completion?(self.lastCheckUpdateResult, nil)
+                } else {
+                    completion?(nil, nil)
+                }
+                return
+            }
+
+            self.isCheckingUpdate = true
+            if let completion {
+                self.pendingCompletions.append(completion)
+            }
+            self.performUpdateCheck()
         }
 
-        lastCheckUpdateAt = Date()
-        performUpdateCheck(completion: completion)
+        if Thread.isMainThread {
+            perform()
+        } else {
+            DispatchQueue.main.async(execute: perform)
+        }
     }
 
     /// 执行升级
@@ -118,8 +150,11 @@ final class CheckUpdateManager {
             return
         }
 
-        let installURLString = Constants.trollStoreInstallURLScheme + upstreamProductURLString
-        let installURL = URL(string: installURLString)
+        var installComponents = URLComponents(string: Constants.trollStoreInstallURLScheme)
+        installComponents?.queryItems = [
+            URLQueryItem(name: "url", value: upstreamProductURLString),
+        ]
+        let installURL = installComponents?.url
 
         if let installURL,
            UIApplication.shared.canOpenURL(installURL),
@@ -135,27 +170,28 @@ final class CheckUpdateManager {
 
     /// 是否需要检查更新
     private var isCheckUpdateNeeded: Bool {
-        let updateCheckIntervalSinceNow = Date().timeIntervalSince(lastCheckUpdateAt)
+        let now = Date()
 
-        // 允许检查：自上次检查更新以来已经过去了 2 小时
-        if abs(updateCheckIntervalSinceNow) > Constants.updateManagerCheckInterval {
+        // Short backoff after a failed request so transient offline errors do not lock out retries for 2 hours.
+        if let lastFailedCheckAt,
+           abs(now.timeIntervalSince(lastFailedCheckAt)) <= Constants.updateManagerRetryInterval
+        {
+            return false
+        }
+
+        let intervalSinceLastSuccess = now.timeIntervalSince(lastCheckUpdateAt)
+
+        // 允许检查：自上次成功检查以来已经过去了 2 小时
+        if abs(intervalSinceLastSuccess) > Constants.updateManagerCheckInterval {
             return true
         }
 
-        // 允许检查：或自上次检查更新以来已经过去了 90 秒，但上次检查失败
-        if abs(updateCheckIntervalSinceNow) > Constants.updateManagerRetryInterval, lastCheckUpdateResult == nil {
+        // 允许检查：若尚无缓存版本信息，且距离上次检查已过重试间隔
+        if abs(intervalSinceLastSuccess) > Constants.updateManagerRetryInterval, lastCheckUpdateResult == nil {
             return true
         }
 
         return false
-    }
-
-    /// 上游版本比较键
-    private var upstreamVersionCompareKey: String? {
-        guard let lastCheckUpdateResult else {
-            return nil
-        }
-        return [lastCheckUpdateResult.versionString, lastCheckUpdateResult.buildVersionString].joined(separator: "-")
     }
 
     /// 当前版本比较键
@@ -164,65 +200,96 @@ final class CheckUpdateManager {
         [Constants.gAppVersion, Constants.gAppBuildVersion].joined(separator: "-")
     }
 
+    private func isVersionNewer(_ version: LatestVersion) -> Bool {
+        Version.compare(version.compareKey, currentVersionCompareKey) > 0
+    }
+
     // MARK: - Private Methods
 
     /// 执行更新检查
-    /// - Parameter completion: 完成回调
-    private func performUpdateCheck(completion: ((LatestVersion?, Error?) -> Void)?) {
+    private func performUpdateCheck() {
         let request = URLRequest(
             url: Constants.gUpdateCheckEndpoint,
             cachePolicy: .reloadIgnoringLocalAndRemoteCacheData
         )
 
-        URLSession.shared.dataTask(with: request) { [weak self] jsonData, _, error in
-            self?.handleUpdateCheckResponse(jsonData: jsonData, error: error, completion: completion)
+        URLSession.shared.dataTask(with: request) { [weak self] jsonData, response, error in
+            self?.handleUpdateCheckResponse(jsonData: jsonData, response: response, error: error)
         }.resume()
     }
 
     /// 处理更新检查响应
-    /// - Parameters:
-    ///   - jsonData: 响应数据
-    ///   - error: 错误
-    ///   - completion: 完成回调
-    private func handleUpdateCheckResponse(jsonData: Data?, error: Error?, completion: ((LatestVersion?, Error?) -> Void)?) {
+    private func handleUpdateCheckResponse(jsonData: Data?, response: URLResponse?, error: Error?) {
         if let error {
             print("\(TTAAGG) : Check update failed: \(error)")
-            completion?(nil, error)
+            finishUpdateCheck(latestVersion: nil, succeeded: false, error: error)
+            return
+        }
+
+        guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
+            let statusCode = (response as? HTTPURLResponse)?.statusCode ?? -1
+            print("\(TTAAGG) : Check update failed: HTTP status \(statusCode).")
+            let statusError = NSError(
+                domain: Constants.gErrorDomain,
+                code: statusCode,
+                userInfo: [NSLocalizedDescriptionKey: "HTTP \(statusCode)"]
+            )
+            finishUpdateCheck(latestVersion: nil, succeeded: false, error: statusError)
             return
         }
 
         guard let jsonData else {
             print("\(TTAAGG) : Check update failed: No response data.")
-            completion?(nil, error)
+            finishUpdateCheck(latestVersion: nil, succeeded: false, error: nil)
             return
         }
 
-        guard let versionList = try? JSONSerialization.jsonObject(with: jsonData) as? [[String: AnyHashable]] else {
+        guard let versionList = try? JSONSerialization.jsonObject(with: jsonData) as? [[String: Any]] else {
             print("\(TTAAGG) : Check update failed: Invalid response data.")
-            completion?(nil, error)
+            finishUpdateCheck(latestVersion: nil, succeeded: false, error: nil)
             return
         }
 
-        if let latestVersion = parseLatestVersion(from: versionList) {
-            lastCheckUpdateResult = latestVersion
-            guard Version.compare(latestVersion.tagName, currentVersionCompareKey) > 0 else {
-                print("\(TTAAGG) : No new version available. Current version is up to date.")
-                completion?(nil, nil)
+        let latestVersion = parseLatestVersion(from: versionList)
+        finishUpdateCheck(latestVersion: latestVersion, succeeded: true, error: nil)
+    }
+
+    private func finishUpdateCheck(latestVersion: LatestVersion?, succeeded: Bool, error: Error?) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.isCheckingUpdate = false
+            let completions = self.pendingCompletions
+            self.pendingCompletions.removeAll()
+
+            guard succeeded else {
+                self.lastFailedCheckAt = Date()
+                completions.forEach { $0(nil, error) }
                 return
             }
-            completion?(latestVersion, nil)
-        } else {
-            print("\(TTAAGG) : Check update failed: No available version.")
-            completion?(nil, nil)
+
+            self.lastFailedCheckAt = nil
+            self.lastCheckUpdateAt = Date()
+
+            if let latestVersion {
+                self.lastCheckUpdateResult = latestVersion
+                if self.isVersionNewer(latestVersion) {
+                    completions.forEach { $0(latestVersion, nil) }
+                } else {
+                    print("\(TTAAGG) : No new version available. Current version is up to date.")
+                    completions.forEach { $0(nil, nil) }
+                }
+            } else {
+                print("\(TTAAGG) : Check update failed: No available version.")
+                completions.forEach { $0(nil, nil) }
+            }
         }
     }
 
     /// 解析最新版本信息
     /// - Parameter versionList: 版本列表
     /// - Returns: 最新版本信息
-    private func parseLatestVersion(from versionList: [[String: AnyHashable]]) -> LatestVersion? {
-        var latestTagName = "0"
-        var latestPackageURLString: String?
+    private func parseLatestVersion(from versionList: [[String: Any]]) -> LatestVersion? {
+        var bestVersion: LatestVersion?
 
         for versionDict in versionList {
             // 跳过预发布版本
@@ -239,31 +306,29 @@ final class CheckUpdateManager {
                 tagName.removeFirst()
             }
 
-            // 只处理更新的版本
-            guard Version.compare(tagName, latestTagName) > 0 else {
-                continue
-            }
-
             // 查找 .tipa 文件
-            guard let packageURLString = findTipaAssetURL(in: versionDict) else {
+            guard let packageURLString = findTipaAssetURL(in: versionDict),
+                  let candidate = createLatestVersion(tagName: tagName, packageURLString: packageURLString)
+            else {
                 continue
             }
 
-            latestTagName = tagName
-            latestPackageURLString = packageURLString
+            if let currentBest = bestVersion {
+                if Version.compare(candidate.compareKey, currentBest.compareKey) > 0 {
+                    bestVersion = candidate
+                }
+            } else {
+                bestVersion = candidate
+            }
         }
 
-        guard let latestPackageURLString else {
-            return nil
-        }
-
-        return createLatestVersion(tagName: latestTagName, packageURLString: latestPackageURLString)
+        return bestVersion
     }
 
     /// 在版本字典中查找 .tipa 文件的下载链接
     /// - Parameter versionDict: 版本字典
     /// - Returns: .tipa 文件的下载链接
-    private func findTipaAssetURL(in versionDict: [String: AnyHashable]) -> String? {
+    private func findTipaAssetURL(in versionDict: [String: Any]) -> String? {
         guard let assetList = versionDict["assets"] as? [[String: Any]] else {
             return nil
         }
@@ -293,7 +358,9 @@ final class CheckUpdateManager {
         }
 
         guard let latestVersionString = latestTagComponents.first,
-              let latestVersionBuild = latestTagComponents.last
+              let latestVersionBuild = latestTagComponents.last,
+              !latestVersionString.isEmpty,
+              !latestVersionBuild.isEmpty
         else {
             print("\(TTAAGG) : Check update failed: Invalid version.")
             return nil
@@ -310,31 +377,9 @@ final class CheckUpdateManager {
     /// 检查 TrollStore 可用性
     /// - Returns: TrollStore 是否可用
     private func checkTrollStoreAvailability() -> Bool {
-        let applicationProxyForIdentifierSelector = NSSelectorFromString("applicationProxyForIdentifier:")
-        guard let applicationProxyCls = NSClassFromString("LSApplicationProxy"),
-              applicationProxyCls.responds(to: applicationProxyForIdentifierSelector)
-        else {
-            return false
-        }
-
-        let method = class_getClassMethod(applicationProxyCls, applicationProxyForIdentifierSelector)
-        guard let method else {
-            return false
-        }
-
-        typealias ApplicationProxyFunction = @convention(c) (AnyClass, Selector, NSString) -> Unmanaged<AnyObject>?
-        let implementation = method_getImplementation(method)
-        let function = unsafeBitCast(implementation, to: ApplicationProxyFunction.self)
-
-        guard let applicationProxy = function(
-            applicationProxyCls,
-            applicationProxyForIdentifierSelector,
-            Constants.trollStoreIdentifier as NSString
-        )?.takeUnretainedValue() as? NSObject else {
-            return false
-        }
-
-        guard let bundleURL = applicationProxy.value(forKey: "bundleURL") as? URL,
+        guard let applicationProxy = LSApplicationProxy(forIdentifier: Constants.trollStoreIdentifier),
+              applicationProxy.isInstalled(),
+              let bundleURL = applicationProxy.bundleURL(),
               let appBundle = Bundle(url: bundleURL),
               let urlTypes = appBundle.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]],
               !urlTypes.isEmpty

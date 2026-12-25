@@ -103,16 +103,28 @@ extension InjectorV3 {
         didUseMachOEnumerationFallback = false
         let prepared = try preprocessAssets(assetURLs, hostPreferences: hostPreferences)
 
-        precondition(!prepared.urls.isEmpty, "No asset to inject.")
+        guard !prepared.urls.isEmpty else {
+            throw Error.generic(NSLocalizedString("No valid plug-ins found.", comment: ""))
+        }
         terminateApp()
 
-        try injectBundles(prepared.urls
-            .filter { $0.pathExtension.lowercased() == "bundle" })
+        let bundleAssets = prepared.urls.filter { $0.pathExtension.lowercased() == "bundle" }
+        let binaryAssets = prepared.urls.filter {
+            let ext = $0.pathExtension.lowercased()
+            return ext == "dylib" || ext == "framework"
+        }
 
-        try injectDylibsAndFrameworks(
-            prepared.urls.filter { $0.pathExtension.lowercased() == "dylib" || $0.pathExtension.lowercased() == "framework" },
-            hostPreferences: prepared.hostPreferences
-        )
+        let installedBundles = try injectBundles(bundleAssets)
+
+        do {
+            try injectDylibsAndFrameworks(
+                binaryAssets,
+                hostPreferences: prepared.hostPreferences
+            )
+        } catch {
+            rollbackBundles(installedBundles)
+            throw error
+        }
 
         if shouldPersist {
             try persist(prepared.urls)
@@ -124,16 +136,51 @@ extension InjectorV3 {
 
     // MARK: - Private Methods
 
-    fileprivate func injectBundles(_ assetURLs: [URL]) throws {
+    fileprivate struct InstalledBundleRecord {
+        let destinationURL: URL
+        let previousSnapshotURL: URL?
+    }
+
+    fileprivate func injectBundles(_ assetURLs: [URL]) throws -> [InstalledBundleRecord] {
         guard !assetURLs.isEmpty else {
-            return
+            return []
         }
 
-        for assetURL in assetURLs {
-            let targetURL = bundleURL.appendingPathComponent(assetURL.lastPathComponent)
+        let snapshotDir = temporaryDirectoryURL.appendingPathComponent("BundleRollback-\(UUID().uuidString)", isDirectory: true)
+        var installedRecords = [InstalledBundleRecord]()
 
-            try cmdCopy(from: assetURL, to: targetURL, clone: true, overwrite: true)
-            try cmdChangeOwnerToInstalld(targetURL, recursively: true)
+        do {
+            for assetURL in assetURLs {
+                let targetURL = bundleURL.appendingPathComponent(assetURL.lastPathComponent)
+                var previousSnapshotURL: URL?
+                if FileManager.default.fileExists(atPath: targetURL.path) {
+                    try FileManager.default.createDirectory(at: snapshotDir, withIntermediateDirectories: true)
+                    let snapURL = snapshotDir.appendingPathComponent(assetURL.lastPathComponent)
+                    try cmdCopy(from: targetURL, to: snapURL, clone: true, overwrite: true)
+                    previousSnapshotURL = snapURL
+                }
+
+                try cmdCopy(from: assetURL, to: targetURL, clone: true, overwrite: true)
+                try cmdChangeOwnerToInstalld(targetURL, recursively: true)
+                installedRecords.append(InstalledBundleRecord(
+                    destinationURL: targetURL,
+                    previousSnapshotURL: previousSnapshotURL
+                ))
+            }
+            return installedRecords
+        } catch {
+            rollbackBundles(installedRecords)
+            throw error
+        }
+    }
+
+    fileprivate func rollbackBundles(_ records: [InstalledBundleRecord]) {
+        for record in records.reversed() {
+            try? cmdRemove(record.destinationURL, recursively: true)
+            if let snapshotURL = record.previousSnapshotURL {
+                try? cmdCopy(from: snapshotURL, to: record.destinationURL, clone: true, overwrite: true)
+                try? cmdChangeOwnerToInstalld(record.destinationURL, recursively: true)
+            }
         }
     }
 
@@ -162,13 +209,40 @@ extension InjectorV3 {
 
         let resourceURLs: [URL] = [substrateFwkURL] + assetURLs
         let hosts = Array(groups.keys)
-        for host in hosts {
-            DDLogInfo("Injection host \(host.path) ← \(groups[host]?.map(\.lastPathComponent) ?? [])", ddlog: logger)
-            try makeAlternate(host)
-        }
+
+        let hostSnapshotDir = temporaryDirectoryURL.appendingPathComponent("HostRollback-\(UUID().uuidString)", isDirectory: true)
+        var preExistingHostSnapshots = [(hostURL: URL, snapshotURL: URL)]()
+        var newlyBackedUpHosts = [URL]()
+
+        let frameworksExistedBefore = FileManager.default.fileExists(atPath: frameworksDirectoryURL.path)
+        let preExistingDestinationPaths = Set(
+            resourceURLs
+                .map { frameworksDirectoryURL.appendingPathComponent($0.lastPathComponent) }
+                .filter { FileManager.default.fileExists(atPath: $0.path) }
+                .map(\.path)
+        )
+        var installedDestinationURLs = [URL]()
 
         do {
-            try copyfiles(resourceURLs)
+            for (index, host) in hosts.enumerated() {
+                DDLogInfo("Injection host \(host.path) ← \(groups[host]?.map(\.lastPathComponent) ?? [])", ddlog: logger)
+                if hasAlternate(host) {
+                    try FileManager.default.createDirectory(at: hostSnapshotDir, withIntermediateDirectories: true)
+                    let snapshotURL = hostSnapshotDir.appendingPathComponent("\(index)_\(host.lastPathComponent)")
+                    try cmdCopy(from: host, to: snapshotURL, overwrite: true)
+                    preExistingHostSnapshots.append((hostURL: host, snapshotURL: snapshotURL))
+                } else {
+                    try makeAlternate(host)
+                    newlyBackedUpHosts.append(host)
+                }
+            }
+
+            try copyfiles(
+                resourceURLs,
+                preExistingPaths: preExistingDestinationPaths,
+                newlyInstalledURLs: &installedDestinationURLs
+            )
+
             for (host, assets) in groups {
                 for assetURL in assets {
                     try insertLoadCommandOfAsset(assetURL, to: host)
@@ -176,10 +250,20 @@ extension InjectorV3 {
                 try applyCoreTrustBypass(host)
             }
         } catch {
-            for host in hosts {
+            for snapshot in preExistingHostSnapshots {
+                try? cmdMove(from: snapshot.snapshotURL, to: snapshot.hostURL, overwrite: true)
+                try? cmdChangeOwnerToInstalld(snapshot.hostURL, recursively: false)
+            }
+            for host in newlyBackedUpHosts {
                 try? restoreAlternate(host)
             }
-            try? batchRemove(resourceURLs)
+            try? batchRemove(installedDestinationURLs)
+            if !frameworksExistedBefore,
+               let remaining = try? FileManager.default.contentsOfDirectory(atPath: frameworksDirectoryURL.path),
+               remaining.isEmpty
+            {
+                try? cmdRemove(frameworksDirectoryURL, recursively: true)
+            }
             throw error
         }
     }
@@ -243,9 +327,11 @@ extension InjectorV3 {
     fileprivate static let substrateZipURL = findResource(substrateFwkName, fileExtension: "zip")
 
     fileprivate func prepareSubstrate() throws -> URL {
-        try FileManager.default.unzipItem(at: Self.substrateZipURL, to: temporaryDirectoryURL)
+        let stagingDir = temporaryDirectoryURL.appendingPathComponent("Substrate-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+        try FileManager.default.unzipItem(at: Self.substrateZipURL, to: stagingDir)
 
-        let fwkURL = temporaryDirectoryURL.appendingPathComponent(Self.substrateFwkName)
+        let fwkURL = stagingDir.appendingPathComponent(Self.substrateFwkName)
         try markBundlesAsInjected([fwkURL], privileged: false)
 
         let machO = fwkURL.appendingPathComponent(Self.substrateName)
@@ -257,17 +343,25 @@ extension InjectorV3 {
     }
 
     fileprivate func standardizeLoadCommandDylibToSubstrate(_ assetURL: URL) throws {
+        let isFramework = checkIsBundle(assetURL)
         let machO: URL
-        if checkIsBundle(assetURL) {
+        if isFramework {
             machO = try locateExecutableInBundle(assetURL)
         } else {
             machO = assetURL
         }
 
+        let targetPath = isFramework
+            ? "@loader_path/../\(Self.substrateFwkName)/\(Self.substrateName)"
+            : "@loader_path/\(Self.substrateFwkName)/\(Self.substrateName)"
+
         let dylibs = try loadedDylibsOfMachO(machO)
         for dylib in dylibs {
+            guard dylib != targetPath else {
+                continue
+            }
             if Self.ignoredDylibAndFrameworkNames.firstIndex(where: { dylib.lowercased().hasSuffix("/\($0)") }) != nil {
-                try cmdChangeLoadCommandDylib(machO, from: dylib, to: "@loader_path/\(Self.substrateFwkName)/\(Self.substrateName)")
+                try cmdChangeLoadCommandDylib(machO, from: dylib, to: targetPath)
             }
         }
     }
@@ -276,16 +370,25 @@ extension InjectorV3 {
 
     func loadCommandNameOfAsset(_ assetURL: URL) throws -> String {
         var name = "@rpath/"
+        let lowerExt = assetURL.pathExtension.lowercased()
 
         if checkIsBundle(assetURL) {
-            precondition(assetURL.pathExtension == "framework", "Invalid framework: \(assetURL.path)")
+            guard lowerExt == "framework" else {
+                throw Error.generic(String(format: NSLocalizedString("Unsupported plug-in type: %@", comment: ""), assetURL.lastPathComponent))
+            }
             let machO = try locateExecutableInBundle(assetURL)
             name += machO.pathComponents.suffix(2).joined(separator: "/") // @rpath/XXX.framework/XXX
-            precondition(name.contains(".framework/"), "Invalid framework name: \(name)")
+            guard name.lowercased().contains(".framework/") else {
+                throw Error.generic(String(format: NSLocalizedString("Invalid framework plug-in: %@", comment: ""), assetURL.lastPathComponent))
+            }
         } else {
-            precondition(assetURL.pathExtension == "dylib", "Invalid dylib: \(assetURL.path)")
+            guard lowerExt == "dylib" else {
+                throw Error.generic(String(format: NSLocalizedString("Unsupported plug-in type: %@", comment: ""), assetURL.lastPathComponent))
+            }
             name += assetURL.lastPathComponent
-            precondition(name.hasSuffix(".dylib"), "Invalid dylib name: \(name)") // @rpath/XXX.dylib
+            guard name.lowercased().hasSuffix(".dylib") else {
+                throw Error.generic(String(format: NSLocalizedString("Invalid dynamic library plug-in: %@", comment: ""), assetURL.lastPathComponent))
+            }
         }
 
         return name
@@ -300,13 +403,15 @@ extension InjectorV3 {
     }
 
     fileprivate func standardizeLoadCommandDylib(_ target: URL, to name: String) throws {
-        precondition(name.hasPrefix("@rpath/"), "Invalid dylib name: \(name)")
+        guard name.hasPrefix("@rpath/") else {
+            return
+        }
 
-        let itemName = String(name[name.index(name.startIndex, offsetBy: 7)...])
+        let itemName = String(name.dropFirst(7))
         let dylibs = try loadedDylibsOfMachO(target)
 
         for dylib in dylibs {
-            if dylib.hasSuffix("/" + itemName) {
+            if dylib != name && dylib.hasSuffix("/" + itemName) {
                 try cmdChangeLoadCommandDylib(target, from: dylib, to: name)
             }
         }
@@ -314,13 +419,22 @@ extension InjectorV3 {
 
     // MARK: - Path Clone
 
-    fileprivate func copyfiles(_ assetURLs: [URL]) throws {
-        let targetURLs = assetURLs.map {
-            frameworksDirectoryURL.appendingPathComponent($0.lastPathComponent)
+    fileprivate func copyfiles(
+        _ assetURLs: [URL],
+        preExistingPaths: Set<String>,
+        newlyInstalledURLs: inout [URL]
+    ) throws {
+        if !FileManager.default.fileExists(atPath: frameworksDirectoryURL.path) {
+            try cmdMakeDirectory(at: frameworksDirectoryURL, withIntermediateDirectories: true)
+            try cmdChangeOwnerToInstalld(frameworksDirectoryURL, recursively: false)
         }
 
-        for (assetURL, targetURL) in zip(assetURLs, targetURLs) {
+        for assetURL in assetURLs {
+            let targetURL = frameworksDirectoryURL.appendingPathComponent(assetURL.lastPathComponent)
             try cmdCopy(from: assetURL, to: targetURL, clone: true, overwrite: true)
+            if !preExistingPaths.contains(targetURL.path) {
+                newlyInstalledURLs.append(targetURL)
+            }
             try cmdChangeOwnerToInstalld(targetURL, recursively: checkIsDirectory(assetURL))
         }
     }
@@ -386,8 +500,8 @@ extension InjectorV3 {
             return [first]
         }
 
-        let executablePath = (try? locateExecutableInBundle(bundleURL))?.standardizedFileURL.path
-        let frameworks = available.filter { $0.standardizedFileURL.path != executablePath }
+        let executablePath = (try? locateExecutableInBundle(bundleURL))?.resolvingSymlinksInPath().standardizedFileURL.path
+        let frameworks = available.filter { $0.resolvingSymlinksInPath().standardizedFileURL.path != executablePath }
         guard frameworks.count > 1 else {
             return [first]
         }
@@ -407,7 +521,7 @@ extension InjectorV3 {
             let idleCount = frameworks.count - urls.count
             var hosts = urls
             if preferMainExecutable, let executablePath,
-               let main = available.first(where: { $0.standardizedFileURL.path == executablePath })
+               let main = available.first(where: { $0.resolvingSymlinksInPath().standardizedFileURL.path == executablePath })
             {
                 hosts.insert(main, at: 0)
             }
@@ -435,7 +549,7 @@ extension InjectorV3 {
             else {
                 continue
             }
-            needles.append((url.standardizedFileURL.path, Data(name.utf8)))
+            needles.append((url.resolvingSymlinksInPath().standardizedFileURL.path, Data(name.utf8)))
         }
         guard !needles.isEmpty else {
             return .inconclusive
@@ -444,7 +558,7 @@ extension InjectorV3 {
             return .inconclusive
         }
 
-        let anchorPath = anchor.standardizedFileURL.path
+        let anchorPath = anchor.resolvingSymlinksInPath().standardizedFileURL.path
         let anchorBlobs = codeSearchBlobs(of: anchor)
         guard !anchorBlobs.isEmpty else {
             return .inconclusive
@@ -452,7 +566,7 @@ extension InjectorV3 {
 
         var blobsByPath = [anchorPath: anchorBlobs]
         for url in candidates {
-            let path = url.standardizedFileURL.path
+            let path = url.resolvingSymlinksInPath().standardizedFileURL.path
             guard path != anchorPath else {
                 continue
             }
@@ -476,7 +590,7 @@ extension InjectorV3 {
             }
         }
 
-        let referenced = candidates.filter { live.contains($0.standardizedFileURL.path) }
+        let referenced = candidates.filter { live.contains($0.resolvingSymlinksInPath().standardizedFileURL.path) }
         return .referenced(referenced)
     }
 
@@ -577,7 +691,12 @@ extension InjectorV3 {
         let withoutDylibExt = lower.hasSuffix(".dylib") ? String(raw.dropLast(6)) : raw
 
         var candidates = [URL]()
-        let frameworkNames = Set([raw, "\(withoutFrameworkExt).framework", "\(withoutDylibExt).framework"])
+        var frameworkNames = [String]()
+        for candidateName in [raw, "\(withoutFrameworkExt).framework", "\(withoutDylibExt).framework"] {
+            if !frameworkNames.contains(candidateName) {
+                frameworkNames.append(candidateName)
+            }
+        }
         for frameworkName in frameworkNames {
             let frameworkURL = frameworksURL.appendingPathComponent(frameworkName)
             if checkIsBundle(frameworkURL) {
@@ -651,6 +770,38 @@ extension InjectorV3 {
             }
             return lhs.localizedStandardCompare(rhs) == .orderedAscending
         }
+    }
+
+    static func availableDependencyHosts(in bundleURL: URL) -> [(name: String, isEncrypted: Bool)] {
+        let frameworksURL = bundleURL.appendingPathComponent("Frameworks")
+        let names = availableDependencyHostNames(in: bundleURL)
+        var result = [(name: String, isEncrypted: Bool)]()
+        result.reserveCapacity(names.count)
+
+        for name in names {
+            let candidateURL = frameworksURL.appendingPathComponent(name)
+            let machOURL: URL?
+            if name.lowercased().hasSuffix(".framework") {
+                if let execURL = try? InjectorV3.main.locateExecutableInBundle(candidateURL),
+                   InjectorV3.main.isMachO(execURL)
+                {
+                    machOURL = execURL
+                } else {
+                    let fallback = candidateURL.appendingPathComponent(candidateURL.deletingPathExtension().lastPathComponent)
+                    machOURL = InjectorV3.main.isMachO(fallback) ? fallback : nil
+                }
+            } else {
+                machOURL = InjectorV3.main.isMachO(candidateURL) ? candidateURL : nil
+            }
+
+            guard let machOURL else {
+                continue
+            }
+            let isEncrypted = (try? InjectorV3.main.isProtectedMachO(machOURL)) ?? true
+            result.append((name: name, isEncrypted: isEncrypted))
+        }
+
+        return result
     }
 
     fileprivate static func findResource(_ name: String, fileExtension: String) -> URL {

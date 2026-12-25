@@ -20,21 +20,32 @@ struct PlugInCell: View {
     @Environment(\.verticalSizeClass) var verticalSizeClass
 
     @Binding var quickLookExport: URL?
-    @State var isEnabled: Bool = false
 
     let plugIn: InjectedPlugIn
+    let isProcessing: Bool
+    let isInteractionDisabled: Bool
+    let onToggle: (Bool) -> Void
     let onReplace: () -> Void
     let onInspect: () -> Void
+    let onDelete: () -> Void
 
     init(
         _ plugIn: InjectedPlugIn,
         quickLookExport: Binding<URL?>,
+        isProcessing: Bool,
+        isInteractionDisabled: Bool = false,
+        onToggle: @escaping (Bool) -> Void,
         onReplace: @escaping () -> Void,
-        onInspect: @escaping () -> Void
+        onInspect: @escaping () -> Void,
+        onDelete: @escaping () -> Void
     ) {
         self.plugIn = plugIn
+        self.isProcessing = isProcessing
+        self.isInteractionDisabled = isInteractionDisabled
+        self.onToggle = onToggle
         self.onReplace = onReplace
         self.onInspect = onInspect
+        self.onDelete = onDelete
         _quickLookExport = quickLookExport
     }
 
@@ -42,64 +53,103 @@ struct PlugInCell: View {
     var highlightedName: AttributedString {
         let name = plugIn.url.lastPathComponent
         var attributedString = AttributedString(name)
-        if let range = attributedString.range(of: ejectList.filter.searchKeyword, options: [.caseInsensitive, .diacriticInsensitive]) {
+        if let range = attributedString.range(
+            of: ejectList.filter.searchKeyword,
+            options: [.caseInsensitive, .diacriticInsensitive]
+        ) {
             attributedString[range].foregroundColor = .accentColor
         }
         return attributedString
     }
 
     var iconName: String {
-        let pathExt = plugIn.url.pathExtension.lowercased()
-        if pathExt == "bundle" {
+        switch plugIn.url.pathExtension.lowercased() {
+        case "bundle":
             return "archivebox"
-        }
-        if pathExt == "dylib" {
+        case "dylib":
             return "bandage"
-        }
-        if pathExt == "framework" {
+        case "framework":
             return "shippingbox"
+        default:
+            return "puzzlepiece"
         }
-        return "puzzlepiece"
+    }
+
+    private var toggleBinding: Binding<Bool> {
+        Binding(
+            get: { plugIn.isEnabled },
+            set: { newValue in
+                guard newValue != plugIn.isEnabled else {
+                    return
+                }
+                onToggle(newValue)
+            }
+        )
     }
 
     var body: some View {
-        Toggle(isOn: $isEnabled) {
-            HStack(spacing: 12) {
-                if verticalSizeClass == .compact {
-                    Image(systemName: iconName)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 24, height: 24)
-                        .foregroundColor(.accentColor)
-                }
-
-                VStack(alignment: .leading) {
-                    if #available(iOS 15, *) {
-                        Text(highlightedName)
-                            .font(.headline)
-                            .lineLimit(2)
-                    } else {
-                        Text(plugIn.url.lastPathComponent)
-                            .font(.headline)
-                            .lineLimit(2)
+        HStack(spacing: 12) {
+            Button(action: onInspect) {
+                HStack(spacing: 12) {
+                    if verticalSizeClass == .compact {
+                        Image(systemName: iconName)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 24, height: 24)
+                            .foregroundColor(plugIn.isEnabled ? .accentColor : .secondary)
+                            .accessibilityHidden(true)
                     }
 
-                    Text(gDateFormatter.string(from: plugIn.lastUsedAt))
+                    VStack(alignment: .leading, spacing: 2) {
+                        if #available(iOS 15, *) {
+                            Text(highlightedName)
+                                .font(.headline)
+                                .foregroundColor(plugIn.isEnabled ? .primary : .secondary)
+                                .lineLimit(2)
+                        } else {
+                            Text(plugIn.url.lastPathComponent)
+                                .font(.headline)
+                                .foregroundColor(plugIn.isEnabled ? .primary : .secondary)
+                                .lineLimit(2)
+                        }
+
+                        Text(gDateFormatter.string(from: plugIn.lastUsedAt))
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Image(systemName: "info.circle")
                         .font(.subheadline)
-                        .lineLimit(1)
+                        .foregroundColor(Color(.tertiaryLabel))
+                        .accessibilityHidden(true)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-        }
-        .onAppear {
-            isEnabled = plugIn.isEnabled
-        }
-        .onChange(of: isEnabled) { value in
-            ejectList.togglePlugIn(plugIn, isEnabled: value)
+            .buttonStyle(BorderlessButtonStyle())
+            .disabled(isProcessing || isInteractionDisabled)
+
+            if isProcessing {
+                ProgressView()
+                    .progressViewStyle(CircularProgressViewStyle())
+                    .frame(minWidth: 51, alignment: .trailing)
+            } else {
+                Toggle(isOn: toggleBinding) {
+                    EmptyView()
+                }
+                .labelsHidden()
+                .disabled(isInteractionDisabled)
+                .accessibilityLabel(plugIn.url.lastPathComponent)
+            }
         }
         .contextMenu {
             Button(action: onReplace) {
                 Label(NSLocalizedString("Replace Plug-In", comment: ""), systemImage: "arrow.triangle.2.circlepath")
             }
+            .disabled(isProcessing || isInteractionDisabled)
 
             Button(action: onInspect) {
                 Label(NSLocalizedString("View Dependencies", comment: ""), systemImage: "link")
@@ -127,6 +177,18 @@ struct PlugInCell: View {
                 }
             }
             .disabled(!isFilzaInstalled)
+
+            if #available(iOS 15, *) {
+                Button(role: .destructive, action: onDelete) {
+                    Label(NSLocalizedString("Delete", comment: ""), systemImage: "trash")
+                }
+                .disabled(isProcessing || isInteractionDisabled)
+            } else {
+                Button(action: onDelete) {
+                    Label(NSLocalizedString("Delete", comment: ""), systemImage: "trash")
+                }
+                .disabled(isProcessing || isInteractionDisabled)
+            }
         }
     }
 

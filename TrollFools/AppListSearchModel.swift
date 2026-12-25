@@ -8,17 +8,59 @@
 import Combine
 import UIKit
 
+@propertyWrapper
+final class SearchValueSubject<Value: Equatable> {
+    private var value: Value
+    private let subject = PassthroughSubject<Value, Never>()
+
+    var wrappedValue: Value {
+        get { value }
+        set {
+            guard newValue != value else { return }
+            value = newValue
+            subject.send(newValue)
+        }
+    }
+
+    var projectedValue: AnyPublisher<Value, Never> {
+        subject.eraseToAnyPublisher()
+    }
+
+    init(wrappedValue: Value) {
+        self.value = wrappedValue
+    }
+}
+
 final class AppListSearchModel: NSObject, ObservableObject {
-    @Published var searchKeyword: String = ""
-    @Published var searchScopeIndex: Int = 0
+    // Explicit publisher that is never fired so keystrokes do not trigger redundant
+    // SwiftUI view re-renders before the list model debounces and filters.
+    let objectWillChange = ObservableObjectPublisher()
+
+    @SearchValueSubject var searchKeyword: String = ""
+    @SearchValueSubject var searchScopeIndex: Int = 0
 
     weak var searchController: UISearchController?
     weak var forwardSearchBarDelegate: (any UISearchBarDelegate)?
+
+    func clearSearch() {
+        searchKeyword = ""
+        if let searchController {
+            if !(searchController.searchBar.text ?? "").isEmpty {
+                searchController.searchBar.text = ""
+            }
+            if searchController.isActive {
+                searchController.isActive = false
+            }
+        }
+    }
 }
 
 extension AppListSearchModel: UISearchBarDelegate, UISearchResultsUpdating {
     func updateSearchResults(for searchController: UISearchController) {
-        searchKeyword = searchController.searchBar.text ?? ""
+        let newValue = searchController.searchBar.text ?? ""
+        if newValue != searchKeyword {
+            searchKeyword = newValue
+        }
     }
 
     func searchBarShouldBeginEditing(_ searchBar: UISearchBar) -> Bool {
@@ -62,7 +104,9 @@ extension AppListSearchModel: UISearchBarDelegate, UISearchResultsUpdating {
     }
 
     func searchBar(_ searchBar: UISearchBar, selectedScopeButtonIndexDidChange selectedScope: Int) {
-        searchScopeIndex = selectedScope
+        if selectedScope != searchScopeIndex {
+            searchScopeIndex = selectedScope
+        }
         forwardSearchBarDelegate?.searchBar?(searchBar, selectedScopeButtonIndexDidChange: selectedScope)
     }
 }
