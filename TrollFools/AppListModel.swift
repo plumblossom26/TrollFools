@@ -111,16 +111,20 @@ final class AppListModel: ObservableObject {
             .store(in: &cancellables)
 
         // Patched-only toggle applies immediately with zero debounce lag.
+        // Defer to the next common-mode run-loop turn because `@Published` emits in
+        // `willSet` before `self.filter` is mutated (and this coalesces with `reset()`).
         $filter
             .map(\.showPatchedOnly)
             .removeDuplicates()
             .dropFirst()
             .sink { [weak self] _ in
-                self?.performFilter()
+                self?.schedulePerformFilter()
             }
             .store(in: &cancellables)
 
         // Search keyword debounces typing (180ms) while clearing to empty immediately.
+        // Uses `schedulePerformFilter()` so synchronous `Just("")` emissions do not
+        // read the pre-mutation `self.filter.searchKeyword` inside `@Published`'s `willSet`.
         $filter
             .map(\.searchKeyword)
             .removeDuplicates()
@@ -135,7 +139,7 @@ final class AppListModel: ObservableObject {
             }
             .switchToLatest()
             .sink { [weak self] _ in
-                self?.performFilter()
+                self?.schedulePerformFilter()
             }
             .store(in: &cancellables)
 

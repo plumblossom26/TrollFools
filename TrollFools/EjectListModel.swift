@@ -27,8 +27,8 @@ final class EjectListModel: ObservableObject {
         $filter
             .dropFirst()
             .throttle(for: 0.3, scheduler: DispatchQueue.main, latest: true)
-            .sink { [weak self] _ in
-                self?.performFilter()
+            .sink { [weak self] filter in
+                self?.performFilter(using: filter)
             }
             .store(in: &cancellables)
     }
@@ -68,12 +68,13 @@ final class EjectListModel: ObservableObject {
         performFilter()
     }
 
-    func performFilter() {
+    func performFilter(using overrideFilter: FilterOptions? = nil) {
+        let activeFilter = overrideFilter ?? filter
         var filteredPlugIns = injectedPlugIns
 
-        if !filter.searchKeyword.isEmpty {
+        if !activeFilter.searchKeyword.isEmpty {
             filteredPlugIns = filteredPlugIns.filter {
-                $0.url.lastPathComponent.localizedCaseInsensitiveContains(filter.searchKeyword)
+                $0.url.lastPathComponent.localizedCaseInsensitiveContains(activeFilter.searchKeyword)
             }
         }
 

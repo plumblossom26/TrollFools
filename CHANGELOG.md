@@ -1,5 +1,23 @@
 # Changelog
 
+## 4.4.2 Build 263 (2026-12-25)
+
+### 修复
+
+- 修复开启「仅显示已注入」筛选后列表仍显示未注入应用的问题（`@Published` 在 `willSet` 阶段同步触发过滤导致读取到旧状态）。
+- 修复清空首页搜索关键词及插件列表首次筛选时可能读取旧过滤条件的问题。
+
+------
+
+## 4.4.2 Build 263 (2026-12-25) [EN]
+
+### Fixed
+
+- Fixed "Show Patched Only" filter still showing uninjected apps due to reading pre-mutation `@Published` state inside `willSet`.
+- Fixed clearing the search keyword and initial plug-in list filtering potentially reading stale filter options.
+
+------
+
 ## 4.4.2 Build 262 (2026-12-25)
 
 ### 新增
