@@ -2,6 +2,16 @@ name: Build & Release
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Runner selection (auto tries macos-15 first, falls back to macos-15-intel on runner timeout)'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - macos-15
+          - macos-15-intel
   push:
     branches:
       - release
@@ -15,71 +25,44 @@ env:
 
 jobs:
   fetch-and-release:
-    runs-on: macos-15-intel
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.runner != 'macos-15-intel' }}
+    runs-on: macos-15
+    outputs:
+      started: ${{ steps.init.outputs.started }}
     steps:
-      - name: Setup Xcode
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: '16.4'
+      - name: Mark Job Started
+        id: init
+        run: echo "started=true" >> "$GITHUB_OUTPUT"
 
       - name: Checkout Repository
-        uses: actions/checkout@v4.1.1
+        uses: actions/checkout@v7
 
-      - name: Install Dependencies
-        run: |
-          echo /usr/local/opt/make/libexec/gnubin >> $GITHUB_PATH
-          echo /opt/homebrew/opt/make/libexec/gnubin >> $GITHUB_PATH
-          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 brew install dpkg ldid-procursus make xcbeautify openssl@3
-          VERSION_FILE="TrollFools/Version.xcconfig"
-          VERSION_MAIN=$(grep "VERSION" $VERSION_FILE | cut -d'=' -f2 | tr -d '[:space:]')
-          VERSION_BUILD=$(grep "BUILD_NUMBER" $VERSION_FILE | cut -d'=' -f2 | tr -d '[:space:]')
-          VERSION=$VERSION_MAIN-$VERSION_BUILD
-          echo "VERSION=$VERSION" >> $GITHUB_ENV
-          echo "Version: $VERSION"
-
-      - name: Checkout THEOS
-        uses: actions/checkout@v4.1.1
+      - name: Build and Release Packages
+        uses: ./.github/actions/build-packages
         with:
-          repository: theos/theos
-          ref: 942cd0c015f93d8c2d714ba0c69e7f420157c382
-          path: theos
-          submodules: recursive
+          include-dsym: 'true'
+          create-release: 'true'
 
-      - name: Add THEOS environment variables
-        run: |
-          rm -rf $GITHUB_WORKSPACE/theos/sdks
-          echo "THEOS=$GITHUB_WORKSPACE/theos" >> $GITHUB_ENV
-          echo "THEOS_PACKAGE_SCHEME=rootless" >> $GITHUB_ENV
-          echo "FINALPACKAGE=1" >> $GITHUB_ENV
+  fetch-and-release-intel:
+    needs: [fetch-and-release]
+    if: >-
+      ${{
+        always() && (
+          (github.event_name == 'workflow_dispatch' && inputs.runner == 'macos-15-intel') ||
+          (
+            (github.event_name != 'workflow_dispatch' || inputs.runner == 'auto') &&
+            (needs.fetch-and-release.result == 'cancelled' || needs.fetch-and-release.result == 'failure') &&
+            needs.fetch-and-release.outputs.started != 'true'
+          )
+        )
+      }}
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
 
-      - name: Checkout SDKs
-        uses: actions/checkout@v4.1.1
+      - name: Build and Release Packages
+        uses: ./.github/actions/build-packages
         with:
-          repository: theos/sdks
-          ref: master
-          path: ${{ env.THEOS }}/sdks
-
-      - name: Build Packages
-        run: |
-          make package
-          cp packages/*.tipa packages/*.deb .
-          find .theos/obj -name "*.dSYM" -exec cp -r {} . \;
-
-      - name: Upload Packages
-        uses: actions/upload-artifact@v4
-        with:
-          name: packages-${{ env.VERSION }}
-          path: |
-            *.tipa
-            *.deb
-            *.dSYM
-
-      - name: Release
-        uses: softprops/action-gh-release@v0.1.15
-        with:
-          tag_name: v${{ env.VERSION }}
-          body_path: CHANGELOG.md
-          draft: false
-          prerelease: false
-          files: |
-            *.tipa
+          include-dsym: 'true'
+          create-release: 'true'
