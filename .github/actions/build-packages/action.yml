@@ -2,6 +2,10 @@ name: Build TrollFools Packages
 description: Build TrollFools .tipa and .deb packages via Theos
 
 inputs:
+  xcode-version:
+    description: Optional Xcode version to select (uses runner default when empty)
+    required: false
+    default: ''
   include-dsym:
     description: Include dSYM directories in uploaded artifacts
     required: false
@@ -15,9 +19,14 @@ runs:
   using: composite
   steps:
     - name: Setup Xcode
+      if: ${{ inputs.xcode-version != '' }}
       uses: maxim-lobanov/setup-xcode@v1
       with:
-        xcode-version: '16.4'
+        xcode-version: ${{ inputs.xcode-version }}
+
+    - name: Print Xcode Version
+      shell: bash
+      run: xcodebuild -version
 
     - name: Install Dependencies
       shell: bash

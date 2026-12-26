@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: 'Runner selection (auto tries macos-15 first, falls back to macos-15-intel on runner timeout)'
+        description: 'Runner image to use'
         required: false
-        default: 'auto'
+        default: 'macos-26'
         type: choice
         options:
-          - auto
+          - macos-26
           - macos-15
           - macos-15-intel
   pull_request:
@@ -22,38 +22,7 @@ env:
 
 jobs:
   fetch-and-release:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.runner != 'macos-15-intel' }}
-    runs-on: macos-15
-    outputs:
-      started: ${{ steps.init.outputs.started }}
-    steps:
-      - name: Mark Job Started
-        id: init
-        run: echo "started=true" >> "$GITHUB_OUTPUT"
-
-      - name: Checkout Repository
-        uses: actions/checkout@v7
-
-      - name: Build Packages
-        uses: ./.github/actions/build-packages
-        with:
-          include-dsym: 'false'
-          create-release: 'false'
-
-  fetch-and-release-intel:
-    needs: [fetch-and-release]
-    if: >-
-      ${{
-        always() && (
-          (github.event_name == 'workflow_dispatch' && inputs.runner == 'macos-15-intel') ||
-          (
-            (github.event_name != 'workflow_dispatch' || inputs.runner == 'auto') &&
-            (needs.fetch-and-release.result == 'cancelled' || needs.fetch-and-release.result == 'failure') &&
-            needs.fetch-and-release.outputs.started != 'true'
-          )
-        )
-      }}
-    runs-on: macos-15-intel
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
@@ -61,5 +30,6 @@ jobs:
       - name: Build Packages
         uses: ./.github/actions/build-packages
         with:
+          xcode-version: ${{ startsWith(inputs.runner || 'macos-26', 'macos-15') && '16.4' || '' }}
           include-dsym: 'false'
           create-release: 'false'
