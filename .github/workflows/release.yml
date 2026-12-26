@@ -6,12 +6,13 @@ on:
       runner:
         description: 'Runner image to use'
         required: false
-        default: 'macos-26'
+        default: 'macos-15-intel'
         type: choice
         options:
-          - macos-26
-          - macos-15
           - macos-15-intel
+          - macos-15
+          - macos-26-intel
+          - macos-26
   push:
     branches:
       - release
@@ -25,7 +26,7 @@ env:
 
 jobs:
   fetch-and-release:
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
@@ -33,6 +34,6 @@ jobs:
       - name: Build and Release Packages
         uses: ./.github/actions/build-packages
         with:
-          xcode-version: ${{ startsWith(inputs.runner || 'macos-26', 'macos-15') && '16.4' || '' }}
+          xcode-version: ${{ startsWith(inputs.runner || 'macos-15-intel', 'macos-15') && '16.4' || '' }}
           include-dsym: 'true'
           create-release: 'true'
