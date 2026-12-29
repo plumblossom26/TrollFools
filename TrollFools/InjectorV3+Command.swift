@@ -5,6 +5,7 @@
 //  Created by 82Flex on 2025/1/9.
 //
 
+import CocoaLumberjackSwift
 import Foundation
 import MachOKit
 
@@ -15,9 +16,27 @@ extension InjectorV3 {
 
     func cmdChangeOwner(_ target: URL, owner: uid_t, groupOwner: uid_t? = nil, recursively: Bool = false) throws {
         if isPrivileged {
+            try Self.rootChangeOwner(target, owner: owner, groupOwner: groupOwner, recursively: recursively)
+            return
+        }
+        try Self.spawnChangeOwner(target, owner: owner, groupOwner: groupOwner, recursively: recursively, ddlog: logger)
+    }
+
+    static func privilegedChangeOwner(_ target: URL, owner: uid_t, groupOwner: uid_t? = nil, recursively: Bool = false) throws {
+        if geteuid() == 0 {
             try rootChangeOwner(target, owner: owner, groupOwner: groupOwner, recursively: recursively)
             return
         }
+        try spawnChangeOwner(target, owner: owner, groupOwner: groupOwner, recursively: recursively, ddlog: .sharedInstance)
+    }
+
+    private static func spawnChangeOwner(
+        _ target: URL,
+        owner: uid_t,
+        groupOwner: uid_t? = nil,
+        recursively: Bool = false,
+        ddlog: DDLog
+    ) throws {
         var args = [String]()
         if recursively {
             args.append("-R")
@@ -28,9 +47,9 @@ extension InjectorV3 {
             args.append(String(format: "%d", owner))
         }
         args.append(target.path)
-        let receipt = try Execute.rootSpawnWithOutputs(binary: Self.chownBinaryURL.path, arguments: args, ddlog: logger)
+        let receipt = try Execute.rootSpawnWithOutputs(binary: chownBinaryURL.path, arguments: args, ddlog: ddlog)
         guard receipt.error == nil, case let .exit(code) = receipt.terminationReason, code == EXIT_SUCCESS else {
-            try throwCommandFailure("chown", receipt: receipt)
+            try Execute.throwCommandFailure("chown", receipt: receipt)
         }
     }
 
@@ -38,7 +57,7 @@ extension InjectorV3 {
         try cmdChangeOwner(target, owner: 33, groupOwner: 33, recursively: recursively)
     }
 
-    private func rootChangeOwner(_ target: URL, owner: uid_t, groupOwner: uid_t? = nil, recursively: Bool = false) throws {
+    private static func rootChangeOwner(_ target: URL, owner: uid_t, groupOwner: uid_t? = nil, recursively: Bool = false) throws {
         let gid: gid_t = groupOwner.map { gid_t($0) } ?? gid_t(bitPattern: -1)
 
         func chownSingle(_ url: URL) throws {
@@ -97,7 +116,7 @@ extension InjectorV3 {
 
     private func rootCopy(from srcURL: URL, to destURL: URL, overwrite: Bool = false) throws {
         if overwrite {
-            try? rootRemove(destURL, recursively: true)
+            try? Self.rootRemove(destURL, recursively: true)
         }
         try FileManager.default.copyItem(at: srcURL, to: destURL)
     }
@@ -189,21 +208,37 @@ extension InjectorV3 {
 
     func cmdMakeDirectory(at target: URL, withIntermediateDirectories: Bool = false) throws {
         if isPrivileged {
+            try Self.rootMakeDirectory(at: target, withIntermediateDirectories: withIntermediateDirectories)
+            return
+        }
+        try Self.spawnMakeDirectory(at: target, withIntermediateDirectories: withIntermediateDirectories, ddlog: logger)
+    }
+
+    static func privilegedMakeDirectory(at target: URL, withIntermediateDirectories: Bool = false) throws {
+        if geteuid() == 0 {
             try rootMakeDirectory(at: target, withIntermediateDirectories: withIntermediateDirectories)
             return
         }
+        try spawnMakeDirectory(at: target, withIntermediateDirectories: withIntermediateDirectories, ddlog: .sharedInstance)
+    }
+
+    private static func spawnMakeDirectory(
+        at target: URL,
+        withIntermediateDirectories: Bool = false,
+        ddlog: DDLog
+    ) throws {
         var args = [String]()
         if withIntermediateDirectories {
             args.append("-p")
         }
         args.append(target.path)
-        let receipt = try Execute.rootSpawnWithOutputs(binary: Self.mkdirBinaryURL.path, arguments: args, ddlog: logger)
+        let receipt = try Execute.rootSpawnWithOutputs(binary: mkdirBinaryURL.path, arguments: args, ddlog: ddlog)
         guard receipt.error == nil, case let .exit(code) = receipt.terminationReason, code == EXIT_SUCCESS else {
-            try throwCommandFailure("mkdir", receipt: receipt)
+            try Execute.throwCommandFailure("mkdir", receipt: receipt)
         }
     }
 
-    private func rootMakeDirectory(at target: URL, withIntermediateDirectories: Bool = false) throws {
+    private static func rootMakeDirectory(at target: URL, withIntermediateDirectories: Bool = false) throws {
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: withIntermediateDirectories)
     }
 
@@ -255,7 +290,7 @@ extension InjectorV3 {
                     throw POSIXError(POSIXError.Code(rawValue: errno) ?? .EPERM)
                 }
             }
-            try? rootRemove(destURL, recursively: true)
+            try? Self.rootRemove(destURL, recursively: true)
         }
         try FileManager.default.moveItem(at: srcURL, to: destURL)
     }
@@ -266,18 +301,30 @@ extension InjectorV3 {
 
     func cmdRemove(_ target: URL, recursively: Bool = false) throws {
         if isPrivileged {
+            try Self.rootRemove(target, recursively: recursively)
+            return
+        }
+        try Self.spawnRemove(target, recursively: recursively, ddlog: logger)
+    }
+
+    static func privilegedRemove(_ target: URL, recursively: Bool = false) throws {
+        if geteuid() == 0 {
             try rootRemove(target, recursively: recursively)
             return
         }
-        let receipt = try Execute.rootSpawnWithOutputs(binary: Self.rmBinaryURL.path, arguments: [
+        try spawnRemove(target, recursively: recursively, ddlog: .sharedInstance)
+    }
+
+    private static func spawnRemove(_ target: URL, recursively: Bool = false, ddlog: DDLog) throws {
+        let receipt = try Execute.rootSpawnWithOutputs(binary: rmBinaryURL.path, arguments: [
             recursively ? "-rf" : "-f", target.path,
-        ], ddlog: logger)
+        ], ddlog: ddlog)
         guard receipt.error == nil, case let .exit(code) = receipt.terminationReason, code == EXIT_SUCCESS else {
-            try throwCommandFailure("rm", receipt: receipt)
+            try Execute.throwCommandFailure("rm", receipt: receipt)
         }
     }
 
-    private func rootRemove(_ target: URL, recursively: Bool = false) throws {
+    private static func rootRemove(_ target: URL, recursively: Bool = false) throws {
         if !recursively {
             let retCode = target.withUnsafeFileSystemRepresentation { path -> Int32 in
                 guard let path else {

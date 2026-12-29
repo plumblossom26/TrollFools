@@ -187,6 +187,27 @@ final class InjectorV3 {
         return url
     }()
 
+    /// Separate metadata root so auxiliary JSON files never pollute `PersistentPlugins/<bid>/`,
+    /// which upstream and other TrollFools builds scan directly for disabled plug-ins.
+    static let persistentMetadataRootURL: URL = {
+        let parentURL = URL(fileURLWithPath: "/var/mobile/Library/TrollFools", isDirectory: true)
+        let url = parentURL.appendingPathComponent("PluginMetadata", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        if geteuid() == 0 {
+            parentURL.withUnsafeFileSystemRepresentation { path in
+                if let path { _ = lchown(path, 501, 501) }
+            }
+            url.withUnsafeFileSystemRepresentation { path in
+                if let path { _ = lchown(path, 501, 501) }
+            }
+        }
+        return url
+    }()
+
+    static func persistentMetadataDirectoryURL(for bid: String) -> URL {
+        persistentMetadataRootURL.appendingPathComponent(bid, isDirectory: true)
+    }
+
     lazy var persistentPlugInsDirectoryURL: URL = {
         let url = Self.persistentPlugInsRootURL.appendingPathComponent(appID, isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

@@ -149,6 +149,7 @@ struct TrollFoolsApp: SwiftUI.App {
         App.refreshDisplayScale()
         let launchDate = Date()
         DispatchQueue.global(qos: .utility).async {
+            InjectorV3.migrateLegacyPersistentMetadataIfNeeded()
             // Avoid wiping temporaryRoot if the background restore daemon is actively mid-injection,
             // and preserve any temporary files created after this launch (e.g. cold-launch open-with).
             _ = AppUpdateRestoreEngine.withFileLock(

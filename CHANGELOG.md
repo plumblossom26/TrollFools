@@ -1,5 +1,23 @@
 # Changelog
 
+## 4.4.2 Build 264 (2026-12-29)
+
+### 修复与优化
+
+- 将宿主偏好与最近使用记录元数据移至独立目录 `/var/mobile/Library/TrollFools/PluginMetadata/<bid>/`，避免污染共享的 `PersistentPlugins` 目录（修复在官方版或其他版本 TrollFools 插件列表中出现 `.inject-hosts.json` 和 `.inject-usage.json` 的问题）。
+- 启动及读写时自动无损迁移并清理旧版本遗留在 `PersistentPlugins` 中的 `.inject-hosts.json` 与 `.inject-usage.json`（含并发加锁、CLI 无 `InjectorV3.main` 依赖及 root/mobile 权限自愈）。
+
+------
+
+## 4.4.2 Build 264 (2026-12-29) [EN]
+
+### Fixed & Improved
+
+- Moved host-preference and recent-usage metadata files out of the shared `PersistentPlugins` directory into `/var/mobile/Library/TrollFools/PluginMetadata/<bid>/`, preventing `.inject-hosts.json` and `.inject-usage.json` from appearing as disabled plug-ins in upstream or other TrollFools builds.
+- Added automatic, thread-safe migration and cleanup of legacy `.inject-hosts.json` and `.inject-usage.json` files on launch and on demand, with root/mobile ownership self-healing and CLI safety.
+
+------
+
 ## 4.4.2 Build 263 (2026-12-25)
 
 ### 修复
